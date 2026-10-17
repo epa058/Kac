@@ -84,6 +84,8 @@
         <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
+        <li><b>φ⁴ interaction</b> evolves φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode; the bars show how energy spreads to other modes.</li>
+        <li><b>Reconstruct the drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed curve is drawn on the original for comparison.</li>
       </ul>
     </details>
   </aside>
@@ -96,6 +98,25 @@
       <div id="solveInfo" class="muted small"></div>
     </header>
     <div id="modeList" tabindex="0"></div>
+    <div id="reconBox">
+      <div class="section-title">Reconstruct from (ω, Λ)</div>
+      <div class="row field">
+        <label for="nLambda">Modes</label>
+        <select id="nLambda" title="Number N of modes whose eigenvalues and vertex Λ_ijkl (i,j,k,l ≤ N) are used">
+          <option value="40">N = 40</option>
+          <option value="60" selected>N = 60</option>
+          <option value="80">N = 80</option>
+          <option value="100">N = 100</option>
+        </select>
+      </div>
+      <button id="btnRecon" class="wide">Reconstruct the drum</button>
+      <div id="reconInfo" class="small muted recon-info"></div>
+      <div id="reconToggles" class="row hidden">
+        <label class="check"><input type="checkbox" id="showRecon" checked> Show</label>
+        <label class="check"><input type="checkbox" id="showPoints" checked> Points</label>
+        <label class="check"><input type="checkbox" id="showDisks"> Disks</label>
+      </div>
+    </div>
   </aside>
 
   <!-- bottom: display and time controls -->
@@ -109,6 +130,21 @@
         <span id="speedVal">1.0×</span>
       </label>
       <span id="timeVal" class="mono">t = 0.000</span>
+    </div>
+    <div class="player-row phi4-row">
+      <label class="check" title="Evolve with the cubic term of a phi^4 theory"><input type="checkbox" id="phi4"> φ⁴ interaction</label>
+      <label class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in Λ_ijkl">λ
+        <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
+        <span id="lambdaVal" class="wide-val">1</span>
+      </label>
+      <label class="slider" title="Peak displacement of the initial mode">Amplitude
+        <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
+        <span id="ampVal">1.00</span>
+      </label>
+    </div>
+    <div id="phi4Panel" class="phi4-panel hidden">
+      <div id="phi4Info" class="small muted"></div>
+      <div class="bars-wrap"><canvas id="energyBars" width="300" height="44"></canvas><span class="small muted">energy per mode (√ scale)</span></div>
     </div>
     <div class="player-row">
       <span class="only2d">

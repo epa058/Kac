@@ -33,7 +33,7 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from solver import PolygonError, solve_payload  # noqa: E402
+from solver import PolygonError, reconstruct_payload, solve_payload  # noqa: E402
 
 # Explicit MIME types: on Windows the registry can map .js to text/plain,
 # which makes browsers refuse to load ES modules.
@@ -81,16 +81,23 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/solve":
+        if self.path not in ("/api/solve", "/api/reconstruct"):
             self._send_json(404, {"error": "unknown endpoint"})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length) or b"{}")
-            result = solve_payload(payload)
-            sys.stderr.write("  solved: %d nodes, %d modes, %.2fs (%s)\n"
-                             % (result["n_nodes"], result["n_modes"], result["time_total"],
-                                result["eigensolver"]))
+            if self.path == "/api/solve":
+                result = solve_payload(payload)
+                sys.stderr.write("  solved: %d nodes, %d modes, %.2fs (%s)\n"
+                                 % (result["n_nodes"], result["n_modes"], result["time_total"],
+                                    result["eigensolver"]))
+            else:
+                result = reconstruct_payload(payload)
+                sys.stderr.write("  reconstructed from N = %d modes: lambda %.4g (true %.4g), "
+                                 "Hausdorff %.3g, %.2fs + %.2fs\n"
+                                 % (result["n_lambda"], result["coupling_estimate"], result["coupling"],
+                                    result["hausdorff"], result["time_data"], result["time_reconstruct"]))
             self._send_json(200, result)
         except PolygonError as e:
             self._send_json(400, {"error": str(e)})

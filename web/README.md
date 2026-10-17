@@ -10,8 +10,8 @@ Live: https://epa058.github.io/Kac/web/
 
 The computation is always `solver.py` (numpy + scipy). Only where it runs differs.
 
-**On the website (GitHub Pages).** There is no server, so the page runs `solver.py`
-inside the browser with [Pyodide](https://pyodide.org) (CPython, numpy and scipy compiled
+**On the website (GitHub Pages).** There is no server, so the page runs `solver.py` and
+`reconstruct.py` inside the browser with [Pyodide](https://pyodide.org) (CPython, numpy and scipy compiled
 to WebAssembly, loaded from the jsDelivr CDN). The first visit downloads about 30 MB;
 the browser caches it afterwards. Solving is slower than native Python (expect a few
 seconds for the default mesh). The runtime starts loading as soon as the page opens, and
@@ -49,6 +49,75 @@ http://127.0.0.1:8000/?engine=pyodide.
   the level curves are drawn at fixed values of the displacement, so they contract onto
   the nodal lines and expand again as the amplitude passes through zero.
 
+## The φ⁴ interaction
+
+The **φ⁴ interaction** box in the bottom panel adds the quartic self-interaction of the
+action ∫ (½φₜ² − ½|∇φ|² − (λ/4!) φ⁴), so the membrane obeys
+
+  φₜₜ − Δφ + (λ/6) φ³ = 0,  φ = 0 on ∂Ω,
+
+started from the selected mode, φ(x, 0) = A u_j(x)/max|u_j|, φₜ = 0. In the eigenbasis,
+φ = Σ a_n(t) u_n, this reads
+
+  a_l'' + ω_l a_l + (1/6) Σ_ijk Λ_ijkl a_i a_j a_k = 0,  Λ_ijkl = λ ∫ u_i u_j u_k u_l dx,
+
+truncated to the computed modes. The cubic term is evaluated on the mesh with the same
+quadrature weights that `solver.vertex_tensor` uses for Λ, so it equals the Λ contraction
+exactly. Time stepping is Strang splitting: an exact harmonic rotation of every mode and a
+nonlinear kick (symplectic; exact for λ = 0). The panel reports the Duffing frequency shift
+of the initial mode, the energy that has moved to other modes, the interaction energy and
+the energy drift of the integrator; the bars show the energy of each mode (√ scale).
+λ also sets the vertex used by the reconstruction.
+
+## Reconstructing the drum from (ω, Λ)
+
+**Reconstruct the drum** (bottom of the mode list) computes Λ_ijkl for i, j, k, l ≤ N and
+passes only the eigenvalues ω₁ … ω_N and Λ to `reconstruct.py`, which never sees the mesh,
+the eigenfunctions or the polygon. Λ is stored as its distinct entries, a
+N(N+1)/2 × N(N+1)/2 "pair matrix". The steps follow the notes:
+
+1. **Coupling**: λ = lim 4πt Σ_k e^{−tω_k} Λ_iikk, with the missing tail k > N replaced by
+   its local Weyl value and the O(t^{3/2}) boundary bias extrapolated away.
+2. **Characters**: the T_kl = (Λ_ijkl/λ)_ij are compressions of multiplication by u_k u_l.
+   With finitely many modes they do not commute, so characters are approximated by the
+   local maxima of Q(v) = Λ(v, v, v, v) on the unit sphere of ℝ^N (the tensor power method,
+   which does converge in finite dimension): each maximiser is a band-limited state
+   concentrated near one point x, and v vᵀ is the character E(x) smoothed at the shortest
+   retained wavelength.
+3. **Distances**: k_t(ξ, η)² = Σ_kl e^{−t(ω_k+ω_l)} ξ_kl η_kl = p_t(x, y)²; the normalised
+   ratio gives |x − y|² ≈ −4(t + τ) log(p_t(x,y)/√(p_t(x,x) p_t(y,y))) for neighbouring
+   points, with the smoothing time τ of the states read off from the data.
+4. **Embedding**: the points are placed in the plane by least squares on the local distances
+   (over-determined trilateration, initialised by Isomap); the result is fixed up to a rigid
+   motion.
+5. **Boundary**: each point's distance to the boundary is fitted from its heat diagonal
+   (the finite-time form of van den Berg's dist² = −lim t log(1 − 4πt p_t(x,x))), and the
+   boundary is drawn as the envelope of the inscribed disks.
+
+For display only, the reconstructed curve is then moved onto the original by the rigid
+motion (reflections allowed) that fits best, found by iterative closest points; the panel
+reports λ̂, the Hausdorff and mean distances between the curves and the area ratio.
+
+Accuracy (6000-node mesh, λ = 2.5; distances as fractions of the diameter; resolution is the
+wavelength 2π/√ω_N):
+
+| shape | N | λ̂ | Hausdorff | mean distance | area ratio | resolution | time (s) |
+|---|---|---|---|---|---|---|---|
+| L | 60 | 2.4973 | 0.101 | 0.027 | 0.83 | 0.130 | 3.3 |
+| L | 80 | 2.4984 | 0.093 | 0.019 | 0.89 | 0.113 | 8.2 |
+| L | 100 | 2.4906 | 0.077 | 0.014 | 0.92 | 0.101 | 13.3 |
+| rectangle 2 × 1 | 80 | 2.4927 | 0.085 | 0.015 | 0.92 | 0.117 | 6.5 |
+| triangle | 80 | 2.4924 | 0.184 | 0.023 | 0.87 | 0.109 | 6.8 |
+| kite | 80 | 2.4980 | 0.205 | 0.029 | 0.80 | 0.094 | 6.9 |
+| star | 80 | 2.4901 | 0.183 | 0.045 | 0.77 | 0.115 | 6.7 |
+
+The error is set by the resolution: edges are found to within a few per cent of the
+diameter, while corners are rounded at the scale of the wavelength (the Hausdorff distance
+is attained at the sharpest corner) and features narrower than it are lost; parts joined
+only by such a neck are reported as separate pieces. It decreases as N grows. Times are for
+native Python; in the browser expect several times longer, and memory grows like N⁴/4
+(N = 100 stores 25 million entries).
+
 ## Numerics (`solver.py`)
 
 - Problem: −Δu = ω u in Ω, u = 0 on ∂Ω, with ∫_Ω u_m u_n dx = δ_mn (the sign of each u_n
@@ -65,7 +134,7 @@ http://127.0.0.1:8000/?engine=pyodide.
   re-entrant corners. Unit square, ~10k nodes: ω₁ = 19.742 (exact 2π² = 19.739).
   L-shape [−1,1]² minus a quadrant, ~4k nodes: ω₁ = 9.663 (reference 9.6397).
 
-`python solver.py` runs these checks. The solver can be used on its own:
+`python solver.py` runs these checks and two reconstructions of the L-shape. The solver can be used on its own:
 
 ```python
 from solver import dirichlet_modes
@@ -77,10 +146,12 @@ r["eigenvalues"], r["modes"], r["nodes"], r["triangles"]
 
 ```
 index.html, style.css     page
-solver.py                 polygon checks, mesher, P1 FEM, eigensolvers, JSON interface
+solver.py                 polygon checks, mesher, P1 FEM, eigensolvers, vertex tensor, JSON interface
+reconstruct.py            reconstruction from (omega, Lambda) only; comparison with the original
 serve.py                  optional local server (native Python), serves this folder
 js/main.js                UI state, mode list, animation loop
 js/engine.js              chooses the local server or the in-browser engine
+js/dynamics.js            phi^4 evolution in the mode basis
 js/pyodide-worker.js      runs solver.py under Pyodide in a Web Worker
 js/view2d.js              2D plane: grid, pan/zoom, polygon editor, level curves
 js/view3d.js              3D view (three.js)

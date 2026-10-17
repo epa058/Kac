@@ -498,6 +498,49 @@ def dirichlet_modes(vertices, n_modes: int = 40, target_nodes: int = 4000,
 
 
 # ---------------------------------------------------------------------------
+# The quartic vertex
+# ---------------------------------------------------------------------------
+
+def nodal_weights(p: np.ndarray, tri: np.ndarray) -> np.ndarray:
+    """Quadrature weights at the nodes: one third of the area of every triangle
+    containing the node (the row sums of the P1 mass matrix). With them,
+    int f dx ~ sum_x w_x f(x), exact for piecewise-linear f."""
+    x = p[tri]
+    area = 0.5 * np.abs((x[:, 1, 0] - x[:, 0, 0]) * (x[:, 2, 1] - x[:, 0, 1]) -
+                        (x[:, 1, 1] - x[:, 0, 1]) * (x[:, 2, 0] - x[:, 0, 0]))
+    w = np.zeros(len(p))
+    np.add.at(w, tri.ravel(), np.repeat(area / 3.0, 3))
+    return w
+
+
+def vertex_tensor(modes: np.ndarray, weights: np.ndarray, coupling: float = 1.0,
+                  n: int | None = None, chunk: int = 2048) -> np.ndarray:
+    """Lambda_ijkl = coupling * int u_i u_j u_k u_l dx for i, j, k, l < n.
+
+    The integral uses the nodal quadrature, so that
+        Lambda = coupling * sum_x w_x v_x (x) v_x (x) v_x (x) v_x,   v_x = (u_1(x), ..., u_n(x)),
+    a finite orthogonal-type decomposition, and the contraction
+    sum_ijk Lambda_ijkl a_i a_j a_k equals coupling * sum_x w_x u_l(x) phi(x)^3 with
+    phi = sum a_n u_n exactly (this is what the browser uses for the dynamics).
+
+    Returned as the pair matrix C[(ij), (kl)], i <= j, k <= l, in numpy's
+    triu_indices order: the full symmetric tensor without its 24-fold repetition.
+    reconstruct.from_pair_matrix converts back for small n.
+    """
+    U = modes if n is None else modes[:n]
+    N = U.shape[0]
+    iu, ju = np.triu_indices(N)
+    used = np.flatnonzero((weights > 0) & np.any(U != 0, axis=0))
+    C = np.zeros((len(iu), len(iu)))
+    chunk = max(128, min(chunk, int(2e7 // max(len(iu), 1))))
+    for s in range(0, len(used), chunk):
+        idx = used[s:s + chunk]
+        Z = np.sqrt(weights[idx])[:, None] * (U[iu][:, idx].T * U[ju][:, idx].T)
+        C += Z.T @ Z
+    return coupling * C
+
+
+# ---------------------------------------------------------------------------
 # JSON interface shared by serve.py and the in-browser (Pyodide) engine
 # ---------------------------------------------------------------------------
 
@@ -505,16 +548,34 @@ def _b64(a: np.ndarray, dtype: str) -> str:
     return base64.b64encode(np.ascontiguousarray(a, dtype=dtype).tobytes()).decode("ascii")
 
 
+_CACHE: dict = {}          # last solutions, for reconstruct requests
+_NEXT_ID = [1]
+
+
+def _remember(key, r) -> int:
+    sid = _NEXT_ID[0]
+    _NEXT_ID[0] += 1
+    _CACHE[sid] = (key, r)
+    for old in sorted(_CACHE)[:-3]:       # keep the three most recent
+        del _CACHE[old]
+    return sid
+
+
 def solve_payload(payload: dict) -> dict:
     """Solve a request {vertices, n_modes, target_nodes} and return a JSON-able dict.
 
-    Mesh nodes, triangles and modes are little-endian binary arrays in base64.
+    Mesh nodes, triangles, quadrature weights and modes are little-endian binary
+    arrays in base64.
     """
-    r = dirichlet_modes(payload.get("vertices", []),
-                        n_modes=payload.get("n_modes", 40),
-                        target_nodes=payload.get("target_nodes", 4000))
+    vertices = payload.get("vertices", [])
+    target = int(payload.get("target_nodes", 4000))
+    r = dirichlet_modes(vertices, n_modes=payload.get("n_modes", 40), target_nodes=target)
+    r["weights"] = nodal_weights(r["nodes"], r["triangles"])
+    sid = _remember((tuple(map(tuple, np.asarray(vertices, float))), target), r)
     k, n = r["modes"].shape
     return {
+        "solution_id": sid,
+        "weights": _b64(r["weights"], "<f4"),        # nodal quadrature weights w_x
         "polygon": r["polygon"].tolist(),
         "n_nodes": int(n),
         "n_triangles": int(len(r["triangles"])),
@@ -532,6 +593,80 @@ def solve_payload(payload: dict) -> dict:
         "time_total": r["time_total"],
         "eigensolver": r["eigensolver"],
     }
+
+
+def reconstruct_payload(payload: dict) -> dict:
+    """Compute the vertex tensor of a solved drum and reconstruct the drum from it.
+
+    Request: {solution_id, vertices, target_nodes, n_lambda, coupling}. The
+    reconstruction (reconstruct.py) receives only the eigenvalues and Lambda.
+    The comparison with the original polygon (align_to) is done afterwards and
+    is reported separately.
+    """
+    import reconstruct as rc
+    t0 = time.perf_counter()
+    vertices = payload.get("vertices", [])
+    target = int(payload.get("target_nodes", 4000))
+    n_lam = int(max(10, min(int(payload.get("n_lambda", 60)), 150)))
+    coupling = float(payload.get("coupling", 1.0))
+    if not coupling > 0:
+        raise PolygonError("the coupling lambda must be positive")
+    key = (tuple(map(tuple, np.asarray(vertices, float))), target)
+    entry = _CACHE.get(payload.get("solution_id"))
+    r = entry[1] if entry and entry[0] == key else None
+    # about 60 nodes per mode keeps ~14 nodes per wavelength at omega_N
+    target_lam = max(target, 60 * n_lam)
+    if r is None or r["modes"].shape[0] < n_lam or target_lam > target:
+        r = dirichlet_modes(vertices, n_modes=n_lam, target_nodes=target_lam)
+        r["weights"] = nodal_weights(r["nodes"], r["triangles"])
+    n_lam = min(n_lam, r["modes"].shape[0])
+    omega = r["eigenvalues"][:n_lam]
+    Lam = vertex_tensor(r["modes"], r["weights"], coupling, n=n_lam)
+    t_data = time.perf_counter() - t0
+
+    n_entries = int(Lam.size)
+    out = rc.reconstruct(omega, Lam, overwrite=True)  # data only: (omega, Lambda)
+    del Lam
+    al = rc.align_to(r["polygon"], out["boundary"], out["points"])
+    diam = float(np.max(np.hypot(*(r["polygon"][:, None, :] - r["polygon"][None, :, :]).transpose(2, 0, 1))))
+    Rm, c, tr = al["rotation"], al["center"], al["translation"]
+    place = lambda Z: ((np.asarray(Z) - c) @ Rm.T + tr).tolist()
+    return {
+        "n_lambda": n_lam,
+        "n_entries": n_entries,
+        "omega_max": float(omega[-1]),
+        "coupling": coupling,
+        "coupling_estimate": out["coupling"],
+        "points": out["points"].tolist(),               # reconstructed chart (as the data give it)
+        "radii": out["radii"].tolist(),
+        "boundaries": [P.tolist() for P in out["boundaries"]],
+        "aligned_points": place(out["points"]),         # after the best rigid motion onto the original
+        "aligned_boundaries": [place(P) for P in out["boundaries"]],
+        "rotation": Rm.tolist(), "center": c.tolist(), "translation": tr.tolist(),
+        "reflected": al["reflected"],
+        "hausdorff": al["hausdorff"],
+        "mean_distance": al["mean_distance"],
+        "diameter": diam,
+        "area": out["area"], "area_true": r["area"],
+        "perimeter": out["perimeter"], "perimeter_true": r["perimeter"],
+        "resolution": out["resolution"],
+        "n_points": out["n_points"],
+        "n_components": out["n_components"],
+        "embedding_rms": out["embedding_rms"],
+        "time_data": t_data,
+        "time_reconstruct": out["timings"]["total"],
+    }
+
+
+def reconstruct_json(request_json: str) -> str:
+    import json
+    try:
+        return json.dumps(reconstruct_payload(json.loads(request_json)))
+    except PolygonError as e:
+        return json.dumps({"error": str(e)})
+    except Exception as e:
+        import traceback
+        return json.dumps({"error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()})
 
 
 def solve_json(request_json: str) -> str:
@@ -562,3 +697,10 @@ if __name__ == "__main__":
         r = dirichlet_modes(L, 3, N)
         print(f"L-shape, {len(r['nodes'])} nodes: omega_1 = {r['eigenvalues'][0]:.4f} "
               f"(reference 9.6397), time {r['time_total']:.2f}s")
+
+    # reconstruction of the L-shape from (omega, Lambda) with N = 60 and 80 modes
+    for n_lam in (60, 80):
+        res = reconstruct_payload({"vertices": L, "target_nodes": 6000, "n_lambda": n_lam, "coupling": 2.5})
+        print(f"L-shape reconstructed from N = {n_lam} modes: lambda_hat = {res['coupling_estimate']:.4f} "
+              f"(lambda = 2.5), Hausdorff {res['hausdorff']:.3f} = {res['hausdorff'] / res['diameter']:.3f} diam, "
+              f"area ratio {res['area'] / res['area_true']:.3f}, {res['time_data'] + res['time_reconstruct']:.1f}s")

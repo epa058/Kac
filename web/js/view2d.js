@@ -2,7 +2,7 @@
 // an eigenfunction as a colour field with level curves.
 
 import { niceStep, formatTick, closestOnSegment, isSimple, insertVertex } from './geometry.js';
-import { rasterize, contour } from './field.js';
+import { rasterize, contour, NODAL_CSS } from './field.js';
 
 const VERTEX_HIT_PX = 9;
 const EDGE_HIT_PX = 7;
@@ -21,6 +21,7 @@ export class Plane2D {
     this.fieldCache = null;
     this.dirty = true;
     this.field = null;        // set by setField()
+    this.recon = null;        // reconstructed drum overlay, set by setRecon()
     this._bindEvents();
     this.resize();
   }
@@ -77,10 +78,19 @@ export class Plane2D {
     this.dirty = true;
   }
 
-  // field = {sol, j, u, umax, range, nodal, amp, levels, showFill} or null
+  // field = {sol, j, u, umax, range, nodal, amp, levels, showFill, dynamic, version} or null.
+  // A static field is one mode u times amp (the image is computed once and faded);
+  // a dynamic field (phi^4 evolution) changes shape and is re-rasterised per version.
   setField(field) {
-    if (!field || !this.field || field.sol !== this.field.sol || field.j !== this.field.j) this.fieldCache = null;
+    if (!field || !this.field || field.sol !== this.field.sol || field.j !== this.field.j ||
+        !!field.dynamic !== !!this.field.dynamic) this.fieldCache = null;
     this.field = field;
+    this.dirty = true;
+  }
+
+  // recon = {boundaries: [[[x, y], ...], ...], points: [[x, y], ...], radii: [...]} or null
+  setRecon(recon) {
+    this.recon = recon;
     this.dirty = true;
   }
 
@@ -254,6 +264,7 @@ export class Plane2D {
     this._drawGrid(steps);
     if (this.field) this._drawField();
     this._drawPolygon();
+    if (this.recon) this._drawRecon();
     this._drawLabels(steps);
     this._drawOverlay();
   }
@@ -330,21 +341,26 @@ export class Plane2D {
     const Wd = this.canvas.width, Hd = this.canvas.height;
     const panning = this.drag && this.drag.type === 'pan';
     const c = this.fieldCache;
-    if (c && c.sol === f.sol && c.j === f.j && c.Wd === Wd && c.Hd === Hd && c.scale === v.scale) {
+    if (c && c.sol === f.sol && c.j === f.j && c.Wd === Wd && c.Hd === Hd && c.scale === v.scale &&
+        (!f.dynamic || c.version === f.version)) {
       if (c.cx === v.cx && c.cy === v.cy) return c;
       if (panning) { c.panning = true; return c; }   // reuse, shifted, while dragging
     }
-    const dpr = this.dpr, W = this.W, H = this.H;
-    const toPx = (x, y) => [(W / 2 + (x - v.cx) * v.scale) * dpr, (H / 2 - (y - v.cy) * v.scale) * dpr];
-    const { pos, neg } = rasterize(f.sol, f.u, f.umax, toPx, Wd, Hd, 'pair');
-    const mk = (img) => {
+    // a dynamic field is redrawn every frame, at reduced resolution
+    const res = f.dynamic ? 0.5 : 1;
+    const Wr = Math.max(1, Math.round(Wd * res)), Hr = Math.max(1, Math.round(Hd * res));
+    const k = this.dpr * res, W = this.W, H = this.H;
+    const toPx = (x, y) => [(W / 2 + (x - v.cx) * v.scale) * k, (H / 2 - (y - v.cy) * v.scale) * k];
+    const img = rasterize(f.sol, f.u, f.umax, toPx, Wr, Hr, f.dynamic ? 'alpha' : 'pair');
+    const mk = (im) => {
+      if (!im) return null;
       const cv = document.createElement('canvas');
-      cv.width = Wd; cv.height = Hd;
-      cv.getContext('2d').putImageData(img, 0, 0);
+      cv.width = Wr; cv.height = Hr;
+      cv.getContext('2d').putImageData(im, 0, 0);
       return cv;
     };
-    this.fieldCache = { sol: f.sol, j: f.j, Wd, Hd, scale: v.scale, cx: v.cx, cy: v.cy,
-                        pos: mk(pos), neg: mk(neg), panning: false };
+    this.fieldCache = { sol: f.sol, j: f.j, Wd, Hd, scale: v.scale, cx: v.cx, cy: v.cy, version: f.version,
+                        pos: mk(img.pos), neg: mk(img.neg), panning: false };
     return this.fieldCache;
   }
 
@@ -360,7 +376,8 @@ export class Plane2D {
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = a;
-        ctx.drawImage(f.amp >= 0 ? c.pos : c.neg, dx, dy);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(f.amp >= 0 || !c.neg ? c.pos : c.neg, dx, dy, c.Wd, c.Hd);
         ctx.restore();
       }
     }
@@ -387,7 +404,34 @@ export class Plane2D {
         }
       }
     }
-    strokeSegs(f.nodal, '#111111', 1.6);
+    strokeSegs(f.nodal, NODAL_CSS, 1.3);
+  }
+
+  _drawRecon() {
+    const ctx = this.ctx;
+    const r = this.recon;
+    ctx.save();
+    if (r.showDisks && r.radii) {
+      ctx.beginPath();
+      r.points.forEach((p, i) => {
+        const q = this.toScreen(p[0], p[1]);
+        ctx.moveTo(q[0] + r.radii[i] * this.view.scale, q[1]);
+        ctx.arc(q[0], q[1], r.radii[i] * this.view.scale, 0, 2 * Math.PI);
+      });
+      ctx.strokeStyle = 'rgba(217,119,6,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    for (const B of r.boundaries) {
+      ctx.beginPath();
+      B.forEach((p, i) => { const q = this.toScreen(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+      ctx.closePath();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = '#d97706'; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (r.showPoints) {
+      for (const p of r.points) this._dot(this.toScreen(p[0], p[1]), 2.6, '#d97706', null);
+    }
+    ctx.restore();
   }
 
   _drawPolygon() {
@@ -405,7 +449,7 @@ export class Plane2D {
     if (n >= 3 && !locked) { ctx.fillStyle = 'rgba(37,99,235,0.07)'; ctx.fill(); }
     ctx.lineJoin = 'round';
     ctx.strokeStyle = locked ? '#111111' : '#2563eb';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = locked ? 2.4 : 2;
     ctx.stroke();
   }
 

@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { divergingRGB } from './field.js';
+import { divergingRGB, NODAL_HEX } from './field.js';
 import { niceStep, formatTick } from './geometry.js';
 
 // sRGB byte -> linear float, since three.js treats vertex colours as linear
@@ -75,7 +75,8 @@ export class Scene3D {
     this.gridGroup = new THREE.Group();
     this.polyGroup = new THREE.Group();
     this.surfGroup = new THREE.Group();
-    this.scene.add(this.gridGroup, this.polyGroup, this.surfGroup);
+    this.reconGroup = new THREE.Group();
+    this.scene.add(this.gridGroup, this.polyGroup, this.surfGroup, this.reconGroup);
 
     this.D = 10;            // characteristic size of the scene
     this.heightScale = 1;
@@ -213,7 +214,7 @@ export class Scene3D {
       transparent: true, opacity: 0.12 }));
     this.wire.visible = this.wireOn;
     this.nodalLines = new THREE.LineSegments(new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0x222222 }));
+      new THREE.LineBasicMaterial({ color: NODAL_HEX }));
     this.surfGroup.add(this.surface, this.wire, this.nodalLines);
     this.surfGroup.visible = false;
   }
@@ -231,6 +232,25 @@ export class Scene3D {
     this.nodalLines.geometry = ng;
     this.surfGroup.visible = true;
     this._update();
+  }
+
+  // Reconstructed drum on the plane: dashed boundary and its points.
+  setRecon(recon) {
+    disposeGroup(this.reconGroup);
+    if (!recon) return;
+    const z = 4e-4 * this.D;
+    for (const B of recon.boundaries) {
+      const g = new THREE.BufferGeometry().setFromPoints(B.map((p) => new THREE.Vector3(p[0], p[1], z)));
+      const line = new THREE.LineLoop(g, new THREE.LineDashedMaterial({
+        color: 0xd97706, dashSize: 0.025 * this.D, gapSize: 0.018 * this.D }));
+      line.computeLineDistances();
+      this.reconGroup.add(line);
+    }
+    if (recon.showPoints) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(recon.points.flatMap((p) => [p[0], p[1], z]), 3));
+      this.reconGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xd97706, size: 4, sizeAttenuation: false })));
+    }
   }
 
   hideMode() {

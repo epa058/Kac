@@ -2,6 +2,9 @@
 
 export const POS_RGB = [200, 32, 38];    // u > 0
 export const NEG_RGB = [33, 102, 172];   // u < 0
+// Interior nodal lines are drawn paler than the boundary, which stays the most prominent line.
+export const NODAL_CSS = 'rgba(30,30,30,0.5)';
+export const NODAL_HEX = 0x8c8c8c;
 const BASE_RGB = [247, 247, 247];
 
 // Diverging colour for v in [-1, 1]: light grey at 0, red/blue at +-1.
@@ -44,8 +47,10 @@ export function buildSolution(res) {
     for (let i = 0; i < n; i++) { const a = Math.abs(modes[off + i]); if (a > mx) mx = a; }
     umax[j] = mx || 1;
   }
+  const weights = res.weights ? decodeFloat32(res.weights) : nodalWeights(nodes, tris, n, m);
   return {
-    nodes, tris, modes, n, m, k, umax,
+    nodes, tris, modes, n, m, k, umax, weights,
+    solutionId: res.solution_id,
     boundary: Uint8Array.from(res.boundary),
     evals: res.eigenvalues,
     polygon: res.polygon,
@@ -57,6 +62,19 @@ export function buildSolution(res) {
   };
 }
 
+// One third of each triangle's area at each of its vertices (row sums of the P1 mass matrix).
+export function nodalWeights(nodes, tris, n, m) {
+  const w = new Float32Array(n);
+  for (let t = 0; t < m; t++) {
+    const i0 = tris[3 * t], i1 = tris[3 * t + 1], i2 = tris[3 * t + 2];
+    const ax = nodes[2 * i1] - nodes[2 * i0], ay = nodes[2 * i1 + 1] - nodes[2 * i0 + 1];
+    const bx = nodes[2 * i2] - nodes[2 * i0], by = nodes[2 * i2 + 1] - nodes[2 * i0 + 1];
+    const a3 = Math.abs(ax * by - ay * bx) / 6;
+    w[i0] += a3; w[i1] += a3; w[i2] += a3;
+  }
+  return w;
+}
+
 export function modeValues(sol, j) {
   return sol.modes.subarray(j * sol.n, (j + 1) * sol.n);
 }
@@ -65,11 +83,13 @@ export function modeValues(sol, j) {
 // toPx(x, y) -> [px, py] in device pixels.
 // mode 'pair'  : returns {pos, neg}, coloured by sign with alpha = |u|/umax,
 //                neg being the image of -u (used to animate the sign flip).
+// mode 'alpha' : returns {pos} only.
 // mode 'opaque': returns {img} with opaque diverging colours inside the domain.
 export function rasterize(sol, u, umax, toPx, W, H, mode = 'pair') {
   const { nodes, tris, m } = sol;
   const pos = new ImageData(W, H);
   const neg = mode === 'pair' ? new ImageData(W, H) : null;
+  const single = mode === 'alpha';
   const P = pos.data, N = neg ? neg.data : null;
   const inv = 1 / umax;
   for (let t = 0; t < m; t++) {
@@ -104,7 +124,7 @@ export function rasterize(sol, u, umax, toPx, W, H, mode = 'pair') {
           const a = Math.min(255, Math.abs(v) * 255);
           const cp = v >= 0 ? POS_RGB : NEG_RGB, cn = v >= 0 ? NEG_RGB : POS_RGB;
           P[idx] = cp[0]; P[idx + 1] = cp[1]; P[idx + 2] = cp[2]; P[idx + 3] = a;
-          N[idx] = cn[0]; N[idx + 1] = cn[1]; N[idx + 2] = cn[2]; N[idx + 3] = a;
+          if (!single) { N[idx] = cn[0]; N[idx + 1] = cn[1]; N[idx + 2] = cn[2]; N[idx + 3] = a; }
         }
       }
     }

@@ -91,6 +91,17 @@ label.slider { font-size: 13px; display: inline-flex; gap: 8px; align-items: cen
 label.slider input { width: 120px; accent-color: var(--accent); }
 label.slider span { min-width: 34px; font-variant-numeric: tabular-nums; color: var(--muted); }
 
+#reconBox { border-top: 1px solid var(--line); padding: 10px 12px 12px; }
+#reconBox .row.field label { width: 52px; }
+.recon-info { margin-top: 8px; line-height: 1.45; }
+.recon-info b { color: var(--ink); font-weight: 600; }
+.swatch { display: inline-block; width: 18px; height: 0; border-top: 2px dashed #d97706; vertical-align: middle; margin-right: 4px; }
+.phi4-panel { margin-top: 6px; }
+.phi4-panel .small { line-height: 1.45; }
+.bars-wrap { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; }
+#energyBars { width: 300px; height: 44px; border-bottom: 1px solid var(--line); }
+.wide-val { min-width: 52px !important; }
+
 /* overlays */
 #busy {
   position: fixed; inset: 0; background: rgba(255, 255, 255, 0.55);

@@ -13,8 +13,10 @@ class ServerEngine {
     this.label = 'Python (local server)';
     this.ready = Promise.resolve(true);
   }
-  async solve(payload) {
-    const resp = await fetch('api/solve', {
+  solve(payload) { return this._post('api/solve', payload); }
+  reconstruct(payload) { return this._post('api/reconstruct', payload); }
+  async _post(url, payload) {
+    const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -73,13 +75,15 @@ class PyodideEngine {
       if (p) { this.pending.delete(m.id); p.reject(new Error(m.message)); }
     }
   }
-  async solve(payload) {
+  solve(payload) { return this._request('solve', payload); }
+  reconstruct(payload) { return this._request('reconstruct', payload); }
+  async _request(type, payload) {
     const ok = await this.ready;
     if (!ok) throw new Error(this.failed || 'the in-browser Python runtime did not load');
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ type: 'solve', id, payload });
+      this.worker.postMessage({ type, id, payload });
     });
   }
 }
