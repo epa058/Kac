@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kac Drum Viewer</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="plane"></canvas>
+    <div id="three" class="hidden"></div>
+  </div>
+
+  <!-- left: polygon and solver controls -->
+  <aside id="panel" class="card">
+    <header>
+      <div class="title">Kac Drum Viewer</div>
+      <div class="subtitle">Dirichlet eigenmodes of a polygon</div>
+    </header>
+
+    <div class="seg" role="tablist" aria-label="View">
+      <button id="btn2d" class="seg-btn active" role="tab">2D</button>
+      <button id="btn3d" class="seg-btn" role="tab">3D</button>
+    </div>
+
+    <section>
+      <div class="section-title">Polygon</div>
+      <div class="row">
+        <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+        <button id="btnClear">Clear</button>
+      </div>
+      <div class="row">
+        <select id="preset" title="Load a preset polygon">
+          <option value="">Presets…</option>
+          <option value="square">Unit square</option>
+          <option value="rect">Rectangle 2 × 1</option>
+          <option value="L">L-shape</option>
+          <option value="tri">Equilateral triangle</option>
+          <option value="hex">Regular hexagon</option>
+          <option value="star">Five-pointed star</option>
+        </select>
+        <label class="check"><input type="checkbox" id="snap"> Snap</label>
+      </div>
+      <div id="polyInfo" class="muted small">No vertices yet.</div>
+    </section>
+
+    <section>
+      <div class="section-title">Solve</div>
+      <div class="row field">
+        <label for="nModes">Modes</label>
+        <input id="nModes" type="number" min="1" max="400" value="40">
+      </div>
+      <div class="row field">
+        <label for="meshRes">Mesh</label>
+        <select id="meshRes">
+          <option value="1500">Coarse (~1.5k nodes)</option>
+          <option value="4000" selected>Medium (~4k nodes)</option>
+          <option value="10000">Fine (~10k nodes)</option>
+          <option value="25000">Very fine (~25k nodes)</option>
+        </select>
+      </div>
+      <button id="btnContinue" class="primary wide" disabled>Continue</button>
+      <button id="btnEdit" class="wide hidden">Edit polygon</button>
+    </section>
+
+    <details id="help">
+      <summary>How to use</summary>
+      <ul>
+        <li><b>Click</b> to add a vertex; the polygon closes itself.</li>
+        <li><b>Click an edge</b> to insert a vertex on it.</li>
+        <li><b>Drag</b> a vertex or an edge to move it. Moves that would make the boundary cross itself are refused.</li>
+        <li><b>Right-click</b> a vertex to delete it.</li>
+        <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
+        <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
+        <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
+      </ul>
+    </details>
+  </aside>
+
+  <!-- right: eigenmode list -->
+  <aside id="modes" class="card hidden">
+    <header>
+      <div class="title">Eigenmodes</div>
+      <div class="subtitle">−Δu = ω u in Ω, &nbsp;u = 0 on ∂Ω</div>
+      <div id="solveInfo" class="muted small"></div>
+    </header>
+    <div id="modeList" tabindex="0"></div>
+  </aside>
+
+  <!-- bottom: display and time controls -->
+  <div id="player" class="card hidden">
+    <div id="modeLabel" class="mode-label"></div>
+    <div class="player-row">
+      <button id="btnPlay" class="primary icon" title="Play / pause (space)">▶</button>
+      <button id="btnReset" title="Reset t = 0">t = 0</button>
+      <label class="slider">Speed
+        <input id="speed" type="range" min="-2.3" max="1.6" step="0.01" value="0">
+        <span id="speedVal">1.0×</span>
+      </label>
+      <span id="timeVal" class="mono">t = 0.000</span>
+    </div>
+    <div class="player-row">
+      <span class="only2d">
+        <label class="slider">Levels
+          <input id="levels" type="range" min="0" max="20" step="1" value="6">
+          <span id="levelsVal">6</span>
+        </label>
+        <label class="check"><input type="checkbox" id="fill" checked> Colour fill</label>
+      </span>
+      <span class="only3d hidden">
+        <label class="slider">Height
+          <input id="height" type="range" min="0" max="3" step="0.01" value="1">
+          <span id="heightVal">1.00</span>
+        </label>
+        <label class="check"><input type="checkbox" id="wire"> Mesh lines</label>
+        <button id="btnFit" title="Reset camera">Reset view</button>
+      </span>
+    </div>
+  </div>
+
+  <div id="busy" class="hidden"><div class="spinner"></div><div id="busyText">Meshing and solving…</div></div>
+  <div id="toast" class="hidden"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

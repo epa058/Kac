@@ -1,0 +1,497 @@
+// The 2D plane: Desmos-style grid, pan/zoom, polygon editing, and display of
+// an eigenfunction as a colour field with level curves.
+
+import { niceStep, formatTick, closestOnSegment, isSimple, insertVertex } from './geometry.js';
+import { rasterize, contour } from './field.js';
+
+const VERTEX_HIT_PX = 9;
+const EDGE_HIT_PX = 7;
+const CLICK_SLOP_PX = 4;
+
+export class Plane2D {
+  constructor(canvas, app) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.app = app;
+    this.view = { cx: 0, cy: 0, scale: 50 };     // scale = CSS px per world unit
+    this.W = 1; this.H = 1; this.dpr = 1;
+    this.hover = null;        // {type: 'vertex'|'edge', index, point}
+    this.drag = null;
+    this.mouseS = null;       // cursor, screen coords
+    this.fieldCache = null;
+    this.dirty = true;
+    this.field = null;        // set by setField()
+    this._bindEvents();
+    this.resize();
+  }
+
+  // ---------------------------------------------------------------- geometry
+  toScreen(x, y) {
+    const v = this.view;
+    return [this.W / 2 + (x - v.cx) * v.scale, this.H / 2 - (y - v.cy) * v.scale];
+  }
+  toWorld(sx, sy) {
+    const v = this.view;
+    return [v.cx + (sx - this.W / 2) / v.scale, v.cy - (sy - this.H / 2) / v.scale];
+  }
+  gridSteps() {
+    const { step, mant } = niceStep(90 / this.view.scale);
+    return { major: step, minor: step / (mant === 2 ? 4 : 5) };
+  }
+  snap(p) {
+    if (!this.app.state.snap) return p;
+    const { minor } = this.gridSteps();
+    return [Math.round(p[0] / minor) * minor, Math.round(p[1] / minor) * minor];
+  }
+  coordDecimals() {
+    return Math.max(0, Math.min(10, Math.ceil(Math.log10(this.view.scale)) ));
+  }
+  fmtPoint(p) {
+    const d = this.coordDecimals();
+    const f = (v) => (Math.abs(v) < 0.5 * Math.pow(10, -d) ? 0 : v).toFixed(d);
+    return `(${f(p[0])}, ${f(p[1])})`;
+  }
+
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    this.dpr = window.devicePixelRatio || 1;
+    this.W = Math.max(1, r.width); this.H = Math.max(1, r.height);
+    this.canvas.width = Math.round(this.W * this.dpr);
+    this.canvas.height = Math.round(this.H * this.dpr);
+    this.fieldCache = null;
+    this.dirty = true;
+  }
+
+  fitTo(pts, fill = 0.55) {
+    if (!pts.length) return;
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (const [x, y] of pts) {
+      xmin = Math.min(xmin, x); xmax = Math.max(xmax, x);
+      ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
+    }
+    const w = Math.max(xmax - xmin, 1e-9), h = Math.max(ymax - ymin, 1e-9);
+    this.view.cx = (xmin + xmax) / 2;
+    this.view.cy = (ymin + ymax) / 2;
+    this.view.scale = Math.min(this.W * fill / w, this.H * fill / h);
+    this.fieldCache = null;
+    this.dirty = true;
+  }
+
+  // field = {sol, j, u, umax, range, nodal, amp, levels, showFill} or null
+  setField(field) {
+    if (!field || !this.field || field.sol !== this.field.sol || field.j !== this.field.j) this.fieldCache = null;
+    this.field = field;
+    this.dirty = true;
+  }
+
+  // ------------------------------------------------------------------ events
+  _local(e) {
+    const r = this.canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  _hitTest(s) {
+    const pts = this.app.state.pts;
+    const n = pts.length;
+    let best = null, bestD = VERTEX_HIT_PX;
+    for (let i = 0; i < n; i++) {
+      const q = this.toScreen(pts[i][0], pts[i][1]);
+      const d = Math.hypot(q[0] - s[0], q[1] - s[1]);
+      if (d < bestD) { bestD = d; best = { type: 'vertex', index: i }; }
+    }
+    if (best) return best;
+    const ne = n >= 3 ? n : n - 1;
+    bestD = EDGE_HIT_PX;
+    for (let i = 0; i < ne; i++) {
+      const a = this.toScreen(...pts[i]), b = this.toScreen(...pts[(i + 1) % n]);
+      const c = closestOnSegment(s, a, b);
+      const d = Math.hypot(c.point[0] - s[0], c.point[1] - s[1]);
+      if (d < bestD && c.s > 0.02 && c.s < 0.98) {
+        bestD = d;
+        best = { type: 'edge', index: i, point: this.toWorld(c.point[0], c.point[1]) };
+      }
+    }
+    return best;
+  }
+
+  _editable() { return !this.app.state.locked && !this.app.state.busy; }
+
+  _bindEvents() {
+    const c = this.canvas;
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('pointerdown', (e) => this._onDown(e));
+    c.addEventListener('pointermove', (e) => this._onMove(e));
+    c.addEventListener('pointerup', (e) => this._onUp(e));
+    c.addEventListener('pointercancel', () => { this.drag = null; this.dirty = true; });
+    c.addEventListener('pointerleave', () => { if (!this.drag) { this.mouseS = null; this.hover = null; this.dirty = true; } });
+    c.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
+  }
+
+  _onDown(e) {
+    const s = this._local(e);
+    this.canvas.setPointerCapture(e.pointerId);
+    const base = { startS: s, startView: { ...this.view }, button: e.button, moved: false };
+    if (e.button === 0 && this._editable()) {
+      const hit = this._hitTest(s);
+      if (hit && (hit.type === 'vertex' || hit.type === 'edge')) {
+        this.drag = { ...base, type: hit.type, index: hit.index, hit,
+          orig: this.app.state.pts.map((p) => [...p]), startW: this.toWorld(...s), invalid: false };
+        return;
+      }
+    }
+    this.drag = { ...base, type: e.button === 0 ? 'maybe-click' : 'pan' };
+  }
+
+  _onMove(e) {
+    const s = this._local(e);
+    this.mouseS = s;
+    const d = this.drag;
+    if (!d) {
+      this.hover = this._editable() ? this._hitTest(s) : null;
+      this.canvas.style.cursor = !this._editable() ? 'default'
+        : this.hover ? (this.hover.type === 'vertex' ? 'grab' : 'pointer') : 'crosshair';
+      this.dirty = true;
+      return;
+    }
+    const dist = Math.hypot(s[0] - d.startS[0], s[1] - d.startS[1]);
+    if (dist > CLICK_SLOP_PX) d.moved = true;
+
+    if (d.type === 'maybe-click' && d.moved) d.type = 'pan';
+
+    if (d.type === 'pan') {
+      this.view.cx = d.startView.cx - (s[0] - d.startS[0]) / this.view.scale;
+      this.view.cy = d.startView.cy + (s[1] - d.startS[1]) / this.view.scale;
+      this.canvas.style.cursor = 'grabbing';
+      this.dirty = true;
+      return;
+    }
+
+    if ((d.type === 'vertex' || d.type === 'edge') && d.moved) {
+      if (!d.undoPushed) { this.app.pushUndo(); d.undoPushed = true; }
+      const w = this.toWorld(...s);
+      const cand = d.orig.map((p) => [...p]);
+      const n = cand.length;
+      if (d.type === 'vertex') {
+        cand[d.index] = this.snap(w);
+        d.ghost = cand[d.index];
+      } else {
+        const i = d.index, j = (d.index + 1) % n;
+        let off = [w[0] - d.startW[0], w[1] - d.startW[1]];
+        const a = this.snap([d.orig[i][0] + off[0], d.orig[i][1] + off[1]]);
+        off = [a[0] - d.orig[i][0], a[1] - d.orig[i][1]];
+        cand[i] = [d.orig[i][0] + off[0], d.orig[i][1] + off[1]];
+        cand[j] = [d.orig[j][0] + off[0], d.orig[j][1] + off[1]];
+        d.ghostEdge = [cand[i], cand[j]];
+      }
+      if (isSimple(cand)) {
+        d.invalid = false;
+        this.app.setPolygon(cand, { fromDrag: true });
+      } else {
+        d.invalid = true;
+      }
+      this.canvas.style.cursor = 'grabbing';
+      this.dirty = true;
+    }
+  }
+
+  _onUp(e) {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+    const s = this._local(e);
+    const app = this.app;
+    const isClick = !d.moved && d.button === 0 && this._editable() &&
+                    (d.type === 'maybe-click' || d.type === 'edge' || d.type === 'vertex');
+    if (isClick) {
+      const hit = this._hitTest(s);
+      if (hit && hit.type === 'vertex') {
+        // clicking a vertex does nothing
+      } else if (hit && hit.type === 'edge') {
+        const pts = app.state.pts;
+        const q = this.snap(hit.point);
+        const cand = [...pts.slice(0, hit.index + 1), q, ...pts.slice(hit.index + 1)];
+        if (isSimple(cand)) { app.pushUndo(); app.setPolygon(cand); }
+        else app.toast('A vertex there would make the boundary cross itself.');
+      } else if (!hit) {
+        const q = this.snap(this.toWorld(...s));
+        const cand = insertVertex(app.state.pts, q);
+        if (cand) { app.pushUndo(); app.setPolygon(cand); }
+        else app.toast('No way to add that vertex without the boundary crossing itself.');
+      }
+    } else if (d.type === 'pan' && d.button === 2 && !d.moved && this._editable()) {
+      const hit = this._hitTest(s);
+      if (hit && hit.type === 'vertex') app.deleteVertex(hit.index);
+    } else if ((d.type === 'vertex' || d.type === 'edge') && d.invalid) {
+      app.toast('That move would make the boundary cross itself.');
+    }
+    this.fieldCache = this.fieldCache && this.fieldCache.panning ? null : this.fieldCache;
+    this.hover = this._editable() ? this._hitTest(s) : null;
+    this.canvas.style.cursor = !this._editable() ? 'default' : this.hover ? 'grab' : 'crosshair';
+    this.dirty = true;
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    const s = this._local(e);
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    const f = Math.exp(-dy * 0.0015);
+    const w = this.toWorld(...s);
+    this.view.scale = Math.min(1e7, Math.max(1e-4, this.view.scale * f));
+    this.view.cx = w[0] - (s[0] - this.W / 2) / this.view.scale;
+    this.view.cy = w[1] + (s[1] - this.H / 2) / this.view.scale;
+    this.fieldCache = null;
+    this.dirty = true;
+  }
+
+  // ----------------------------------------------------------------- drawing
+  draw() {
+    this.dirty = false;
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, this.W, this.H);
+    const steps = this.gridSteps();
+    this._drawGrid(steps);
+    if (this.field) this._drawField();
+    this._drawPolygon();
+    this._drawLabels(steps);
+    this._drawOverlay();
+  }
+
+  _drawGrid({ major, minor }) {
+    const ctx = this.ctx;
+    const [x0, y1] = this.toWorld(0, 0);
+    const [x1, y0] = this.toWorld(this.W, this.H);
+    const sub = Math.round(major / minor);
+    const lines = (color, width, pred) => {
+      ctx.beginPath();
+      for (let k = Math.ceil(x0 / minor); k <= Math.floor(x1 / minor); k++) {
+        if (!pred(k)) continue;
+        const px = Math.round(this.toScreen(k * minor, 0)[0]) + 0.5;
+        ctx.moveTo(px, 0); ctx.lineTo(px, this.H);
+      }
+      for (let k = Math.ceil(y0 / minor); k <= Math.floor(y1 / minor); k++) {
+        if (!pred(k)) continue;
+        const py = Math.round(this.toScreen(0, k * minor)[1]) + 0.5;
+        ctx.moveTo(0, py); ctx.lineTo(this.W, py);
+      }
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    };
+    lines('#eef0f3', 1, (k) => k % sub !== 0);
+    lines('#d5dae0', 1, (k) => k % sub === 0 && k !== 0);
+    // axes
+    const [ox, oy] = this.toScreen(0, 0);
+    ctx.beginPath();
+    if (oy >= 0 && oy <= this.H) { ctx.moveTo(0, Math.round(oy) + 0.5); ctx.lineTo(this.W, Math.round(oy) + 0.5); }
+    if (ox >= 0 && ox <= this.W) { ctx.moveTo(Math.round(ox) + 0.5, 0); ctx.lineTo(Math.round(ox) + 0.5, this.H); }
+    ctx.strokeStyle = '#30353b'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  _drawLabels({ major }) {
+    const ctx = this.ctx;
+    const [x0, y1] = this.toWorld(0, 0);
+    const [x1, y0] = this.toWorld(this.W, this.H);
+    const [ox, oy] = this.toScreen(0, 0);
+    ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.fillStyle = '#3a3f46';
+    ctx.lineJoin = 'round';
+    const lab = (t, x, y) => { ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };
+    // x labels below the x-axis (clamped to the window)
+    const ly = Math.min(this.H - 6, Math.max(16, oy + 16));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    for (let k = Math.ceil(x0 / major); k <= Math.floor(x1 / major); k++) {
+      if (k === 0) continue;
+      const px = this.toScreen(k * major, 0)[0];
+      if (px < 12 || px > this.W - 12) continue;
+      lab(formatTick(k * major, major), px, ly);
+    }
+    // y labels left of the y-axis
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    let maxw = 0;
+    for (let k = Math.ceil(y0 / major); k <= Math.floor(y1 / major); k++) {
+      if (k !== 0) maxw = Math.max(maxw, ctx.measureText(formatTick(k * major, major)).width);
+    }
+    const lx = Math.min(this.W - 6, Math.max(maxw + 6, ox - 6));
+    for (let k = Math.ceil(y0 / major); k <= Math.floor(y1 / major); k++) {
+      if (k === 0) continue;
+      const py = this.toScreen(0, k * major)[1];
+      if (py < 10 || py > this.H - 10) continue;
+      lab(formatTick(k * major, major), lx, py);
+    }
+    if (ox > 0 && ox < this.W && oy > 0 && oy < this.H) {
+      ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+      lab('0', ox - 5, oy + 16);
+    }
+  }
+
+  _ensureFieldImage() {
+    const f = this.field;
+    const v = this.view;
+    const Wd = this.canvas.width, Hd = this.canvas.height;
+    const panning = this.drag && this.drag.type === 'pan';
+    const c = this.fieldCache;
+    if (c && c.sol === f.sol && c.j === f.j && c.Wd === Wd && c.Hd === Hd && c.scale === v.scale) {
+      if (c.cx === v.cx && c.cy === v.cy) return c;
+      if (panning) { c.panning = true; return c; }   // reuse, shifted, while dragging
+    }
+    const dpr = this.dpr, W = this.W, H = this.H;
+    const toPx = (x, y) => [(W / 2 + (x - v.cx) * v.scale) * dpr, (H / 2 - (y - v.cy) * v.scale) * dpr];
+    const { pos, neg } = rasterize(f.sol, f.u, f.umax, toPx, Wd, Hd, 'pair');
+    const mk = (img) => {
+      const cv = document.createElement('canvas');
+      cv.width = Wd; cv.height = Hd;
+      cv.getContext('2d').putImageData(img, 0, 0);
+      return cv;
+    };
+    this.fieldCache = { sol: f.sol, j: f.j, Wd, Hd, scale: v.scale, cx: v.cx, cy: v.cy,
+                        pos: mk(pos), neg: mk(neg), panning: false };
+    return this.fieldCache;
+  }
+
+  _drawField() {
+    const f = this.field;
+    const ctx = this.ctx;
+    if (f.showFill) {
+      const c = this._ensureFieldImage();
+      const a = Math.min(1, Math.abs(f.amp)) * 0.92;
+      if (a > 0.002) {
+        const dx = (c.cx - this.view.cx) * this.view.scale * this.dpr;
+        const dy = -(c.cy - this.view.cy) * this.view.scale * this.dpr;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = a;
+        ctx.drawImage(f.amp >= 0 ? c.pos : c.neg, dx, dy);
+        ctx.restore();
+      }
+    }
+    // level curves of the displayed field amp*u at fixed values +-umax*k/(L+1)
+    const L = f.levels;
+    const strokeSegs = (segs, color, width) => {
+      if (!segs.length) return;
+      ctx.beginPath();
+      for (let i = 0; i < segs.length; i += 4) {
+        const a = this.toScreen(segs[i], segs[i + 1]);
+        const b = this.toScreen(segs[i + 2], segs[i + 3]);
+        ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+      }
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    };
+    if (L > 0 && Math.abs(f.amp) > 1e-6) {
+      for (let k = 1; k <= L; k++) {
+        const cDisp = f.umax * k / (L + 1);
+        for (const sgn of [1, -1]) {
+          const cu = sgn * cDisp / f.amp;
+          if (Math.abs(cu) >= f.umax) continue;
+          const segs = contour(f.sol, f.u, f.range, cu);
+          strokeSegs(segs, sgn > 0 ? 'rgba(120,14,20,0.85)' : 'rgba(14,52,110,0.85)', 1);
+        }
+      }
+    }
+    strokeSegs(f.nodal, '#111111', 1.6);
+  }
+
+  _drawPolygon() {
+    const ctx = this.ctx;
+    const pts = this.app.state.pts;
+    const n = pts.length;
+    if (!n) return;
+    const locked = this.app.state.locked;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const q = this.toScreen(p[0], p[1]);
+      if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+    });
+    if (n >= 3) ctx.closePath();
+    if (n >= 3 && !locked) { ctx.fillStyle = 'rgba(37,99,235,0.07)'; ctx.fill(); }
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = locked ? '#111111' : '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  _drawOverlay() {
+    const ctx = this.ctx;
+    const app = this.app;
+    const pts = app.state.pts;
+    const editable = this._editable();
+    const d = this.drag;
+
+    if (editable) {
+      // highlighted edge
+      if (this.hover && this.hover.type === 'edge' && !d) {
+        const n = pts.length;
+        const a = this.toScreen(...pts[this.hover.index]);
+        const b = this.toScreen(...pts[(this.hover.index + 1) % n]);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+        ctx.strokeStyle = 'rgba(37,99,235,0.35)'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
+        ctx.lineCap = 'butt';
+        const q = this.toScreen(...this.snap(this.hover.point));
+        this._dot(q, 4, '#ffffff', '#2563eb');
+      }
+      // preview of where a click would add a vertex
+      if (!this.hover && !d && this.mouseS && pts.length >= 1) {
+        const q = this.snap(this.toWorld(...this.mouseS));
+        const cand = insertVertex(pts, q);
+        const qs = this.toScreen(...q);
+        if (cand) {
+          const i = cand.findIndex((p) => p === q);
+          const m = cand.length;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          const prev = this.toScreen(...cand[(i - 1 + m) % m]);
+          ctx.moveTo(prev[0], prev[1]); ctx.lineTo(qs[0], qs[1]);
+          if (m >= 3) { const next = this.toScreen(...cand[(i + 1) % m]); ctx.lineTo(next[0], next[1]); }
+          ctx.strokeStyle = 'rgba(37,99,235,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.setLineDash([]);
+          this._dot(qs, 3.5, 'rgba(37,99,235,0.5)', null);
+        } else {
+          this._dot(qs, 6, null, '#dc2626');
+        }
+      }
+      // vertices
+      pts.forEach((p, i) => {
+        const q = this.toScreen(p[0], p[1]);
+        const hot = (this.hover && this.hover.type === 'vertex' && this.hover.index === i && !d) ||
+                    (d && d.type === 'vertex' && d.index === i);
+        this._dot(q, hot ? 6.5 : 5, '#ffffff', '#2563eb', 2);
+      });
+      // rejected drag position
+      if (d && d.invalid) {
+        if (d.type === 'vertex' && d.ghost) this._dot(this.toScreen(...d.ghost), 6, 'rgba(220,38,38,0.25)', '#dc2626', 2);
+        if (d.type === 'edge' && d.ghostEdge) {
+          const a = this.toScreen(...d.ghostEdge[0]), b = this.toScreen(...d.ghostEdge[1]);
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+          ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+
+    // coordinates of the hovered/dragged vertex, or of the cursor
+    let label = null, at = null;
+    if (editable && d && d.type === 'vertex' && !d.invalid) { label = this.fmtPoint(pts[d.index]); at = this.toScreen(...pts[d.index]); }
+    else if (editable && this.hover && this.hover.type === 'vertex' && !d) { label = this.fmtPoint(pts[this.hover.index]); at = this.toScreen(...pts[this.hover.index]); }
+    if (label) {
+      ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.fillStyle = '#1f2937';
+      ctx.strokeText(label, at[0] + 9, at[1] - 7); ctx.fillText(label, at[0] + 9, at[1] - 7);
+    }
+    if (this.mouseS) {
+      const t = this.fmtPoint(this.toWorld(...this.mouseS));
+      ctx.font = '12px ui-monospace, "Cascadia Mono", Consolas, monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.fillStyle = '#6b7280';
+      ctx.strokeText(t, 12, this.H - 8); ctx.fillText(t, 12, this.H - 8);
+    }
+  }
+
+  _dot(q, r, fill, stroke, width = 1.5) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], r, 0, 2 * Math.PI);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+  }
+}
