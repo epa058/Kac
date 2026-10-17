@@ -1,7 +1,7 @@
 // Application state and UI wiring.
 
 import { Plane2D } from './view2d.js';
-import { isSimple, signedArea, perimeter, bbox } from './geometry.js';
+import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick } from './geometry.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
 import { Phi4Dynamics, duffingShift } from './dynamics.js';
@@ -34,6 +34,7 @@ const state = {
   phi4: false, lambdaExp: 0, lambdaRef: 1, ampExp: 0, dyn: null, fieldVersion: 0,
   // reconstruction from (omega, Lambda)
   solveParams: null, recon: null, reconShow: true, reconPoints: true, reconDisks: false,
+  insetShow: true, reconAnim: null,
 };
 const lambdaValue = () => state.lambdaRef * Math.pow(10, state.lambdaExp);
 const ampValue = () => Math.pow(10, state.ampExp);
@@ -199,7 +200,7 @@ $('btnContinue').onclick = async () => {
 $('btnEdit').onclick = () => {
   state.locked = false;
   state.sol = null; state.modeData = null; state.dyn = null;
-  state.recon = null; applyRecon();
+  state.recon = null; state.reconAnim = null; applyRecon();
   setPlaying(false);
   plane.setField(null);
   if (scene3d) scene3d.setSolution(null);
@@ -227,7 +228,7 @@ function showSolution(sol) {
   const s1 = state.dyn.selfCoupling(0);
   state.lambdaRef = nice1(0.05 * 16 * sol.evals[0] * sol.umax[0] * sol.umax[0] / s1);
   updateLambdaLabel();
-  state.recon = null; applyRecon();
+  state.recon = null; state.reconAnim = null; applyRecon();
   $('reconInfo').innerHTML = 'Uses only the eigenvalues ω₁…ω_N and the vertex Λ_ijkl (i, j, k, l ≤ N) at the current λ; ' +
     'the mesh and eigenfunctions are not passed to the reconstruction.';
   $('reconToggles').classList.add('hidden');
@@ -422,14 +423,143 @@ $('amp').oninput = (e) => {
 };
 
 // ------------------------------------------------------- reconstruction
+// The overlay on the original (option 1). While the rigid-motion animation runs
+// it is drawn at the intermediate pose instead of the final, aligned one.
 function applyRecon() {
   const r = state.recon;
-  const o = r && state.reconShow ? {
-    boundaries: r.aligned_boundaries, points: r.aligned_points, radii: r.radii,
-    showPoints: state.reconPoints, showDisks: state.reconDisks,
-  } : null;
+  let o = null;
+  if (r && (state.reconShow || state.reconAnim)) {
+    const a = state.reconAnim;
+    const map = a ? reconPose(r, a.s, a.start) : null;
+    o = {
+      boundaries: map ? r.boundaries.map((B) => B.map(map)) : r.aligned_boundaries,
+      points: map ? r.points.map(map) : r.aligned_points,
+      radii: r.radii, showPoints: state.reconPoints, showDisks: state.reconDisks,
+    };
+  }
   plane.setRecon(o);
   if (scene3d) scene3d.setRecon(o);
+  $('inset').classList.toggle('hidden', !(r && state.insetShow));
+  if (r && state.insetShow) drawInset();
+}
+
+// ------------------------------------------------- the rigid motion, animated
+// The alignment found by the server is  x -> R (x - c) + tr  with R = Rot(theta) F,
+// F = diag(1, +-1). The animation starts from the reconstruction as the data give it,
+// placed beside the original, then mirrors it (if F = diag(1, -1)), rotates it by theta
+// and translates it onto the original.
+function alignment(r) {
+  const R = r.rotation;
+  const f = r.reflected ? -1 : 1;
+  // the first column of R = Rot(theta) F is (cos theta, sin theta)
+  const theta = Math.atan2(R[1][0], R[0][0]);
+  return { theta, f, c: r.center, tr: r.translation };
+}
+
+const smooth = (u) => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+
+function reconPose(r, s, start) {
+  const { theta, f, c, tr } = alignment(r);
+  const aFlip = f < 0 ? 0.3 : 0;
+  const fy = f < 0 ? (s < aFlip ? Math.cos(Math.PI * s / aFlip) : -1) : 1;
+  const u = aFlip > 0 ? smooth((s - aFlip) / (1 - aFlip)) : smooth(s);
+  const th = u * theta, ct = Math.cos(th), st = Math.sin(th);
+  const ox = start[0] + u * (tr[0] - start[0]), oy = start[1] + u * (tr[1] - start[1]);
+  return (p) => {
+    const x = p[0] - c[0], y = fy * (p[1] - c[1]);
+    return [ct * x - st * y + ox, st * x + ct * y + oy];
+  };
+}
+
+function startAlignAnimation() {
+  const r = state.recon;
+  if (!r || !state.sol) return;
+  // start beside the original: to its right, at the height of its centre
+  const bb = bbox(state.sol.polygon);
+  const D = Math.max(bb.xmax - bb.xmin, bb.ymax - bb.ymin);
+  const start = [bb.xmax + 0.15 * D + 0.5 * D, 0.5 * (bb.ymin + bb.ymax)];
+  if (!state.view3d) {
+    const corners = [[bb.xmin, bb.ymin], [bb.xmax, bb.ymax], [start[0] + 0.6 * D, start[1] - 0.6 * D], [start[0] + 0.6 * D, start[1] + 0.6 * D]];
+    const [x0, y0] = plane.toWorld(300, 60), [x1, y1] = plane.toWorld(plane.W - 280, plane.H - 220);
+    const visible = corners.every(([x, y]) => x >= x0 && x <= x1 && y >= y1 && y <= y0);
+    if (!visible) plane.fitTo(corners, 0.5);
+  }
+  const { theta, f } = alignment(r);
+  const dur = (f < 0 ? 3.2 : 2.4) * 1000;
+  state.reconAnim = { t0: performance.now(), dur, s: 0, start, theta, f };
+  $('btnAlign').disabled = true;
+  applyRecon();
+}
+
+function stepAlignAnimation(now) {
+  const a = state.reconAnim;
+  if (!a) return;
+  const hold = 450;                         // show the starting pose briefly
+  a.s = Math.min(1, Math.max(0, (now - a.t0 - hold) / a.dur));
+  const deg = Math.round(a.theta * 180 / Math.PI);
+  const phase = a.s <= 0 ? 'the chart from the data, placed beside the original'
+    : a.f < 0 && a.s < 0.3 ? 'reflection'
+    : a.s < 1 ? `rotation by ${deg}° and translation`
+    : `rigid motion: ${a.f < 0 ? 'a reflection, then ' : ''}rotation by ${deg}° and a translation`;
+  $('insetCaption').textContent = phase;
+  if (a.s >= 1) {
+    state.reconAnim = null;
+    $('btnAlign').disabled = false;
+  }
+  applyRecon();
+}
+
+// --------------------------------------------- the inset (option 2)
+function drawInset() {
+  const r = state.recon;
+  const cv = $('insetCanvas');
+  const Wc = 276, Hc = 200, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(Wc * dpr)) { cv.width = Math.round(Wc * dpr); cv.height = Math.round(Hc * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, Wc, Hc);
+  // fit the reconstruction (disks included) into the canvas
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  const grow = (x, y) => { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); };
+  r.boundaries.forEach((B) => B.forEach((p) => grow(p[0], p[1])));
+  r.points.forEach((p, i) => { grow(p[0] - r.radii[i], p[1] - r.radii[i]); grow(p[0] + r.radii[i], p[1] + r.radii[i]); });
+  const pad = 16;
+  const sc = Math.min((Wc - 2 * pad) / (xmax - xmin), (Hc - 2 * pad - 14) / (ymax - ymin));
+  const cx = (xmin + xmax) / 2, cy = (ymin + ymax) / 2;
+  const S = (p) => [Wc / 2 + (p[0] - cx) * sc, (Hc - 14) / 2 - (p[1] - cy) * sc];
+  // the chart's own axes through its origin (the centroid of the points)
+  const o = S([0, 0]);
+  ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, o[1] + 0.5); ctx.lineTo(Wc, o[1] + 0.5); ctx.moveTo(o[0] + 0.5, 0); ctx.lineTo(o[0] + 0.5, Hc); ctx.stroke();
+  ctx.fillStyle = '#9ca3af'; ctx.font = 'italic 11px -apple-system, "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText('s₁', Wc - 4, o[1] - 2);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('s₂', o[0] + 4, 3);
+  if (state.reconDisks) {
+    ctx.beginPath();
+    r.points.forEach((p, i) => { const q = S(p); ctx.moveTo(q[0] + r.radii[i] * sc, q[1]); ctx.arc(q[0], q[1], r.radii[i] * sc, 0, 2 * Math.PI); });
+    ctx.strokeStyle = 'rgba(217,119,6,0.25)'; ctx.stroke();
+  }
+  for (const B of r.boundaries) {
+    ctx.beginPath();
+    B.forEach((p, i) => { const q = S(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(217,119,6,0.10)'; ctx.fill();
+    ctx.strokeStyle = '#d97706'; ctx.lineWidth = 1.8; ctx.stroke();
+  }
+  if (state.reconPoints) {
+    ctx.fillStyle = '#d97706';
+    for (const p of r.points) { const q = S(p); ctx.beginPath(); ctx.arc(q[0], q[1], 2, 0, 2 * Math.PI); ctx.fill(); }
+  }
+  // scale bar: the chart is metric, so lengths are those of the original
+  const { step } = niceStep(70 / sc);
+  const len = step * sc;
+  ctx.strokeStyle = '#374151'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(Wc - 10 - len, Hc - 10); ctx.lineTo(Wc - 10, Hc - 10);
+  ctx.moveTo(Wc - 10 - len, Hc - 14); ctx.lineTo(Wc - 10 - len, Hc - 6); ctx.moveTo(Wc - 10, Hc - 14); ctx.lineTo(Wc - 10, Hc - 6); ctx.stroke();
+  ctx.fillStyle = '#374151'; ctx.font = '11px -apple-system, "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(formatTick(step, step), Wc - 10 - len / 2, Hc - 13);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#6b7280';
+  ctx.fillText(`N = ${r.n_lambda} · ${r.n_points} points`, 8, Hc - 4);
 }
 
 function showReconInfo(r) {
@@ -465,6 +595,10 @@ $('btnRecon').onclick = async () => {
       target_nodes: state.solveParams.target, n_lambda: N, coupling: lambdaValue(),
     });
     state.recon = res;
+    state.reconAnim = null;
+    $('btnAlign').disabled = false;
+    $('insetCaption').textContent = res.n_components > 1
+      ? `${res.n_components} pieces, not connected at this resolution` : '';
     applyRecon();
     showReconInfo(res);
   } catch (err) {
@@ -481,6 +615,9 @@ $('btnRecon').onclick = async () => {
 $('showRecon').onchange = (e) => { state.reconShow = e.target.checked; applyRecon(); };
 $('showPoints').onchange = (e) => { state.reconPoints = e.target.checked; applyRecon(); };
 $('showDisks').onchange = (e) => { state.reconDisks = e.target.checked; applyRecon(); };
+$('showInset').onchange = (e) => { state.insetShow = e.target.checked; applyRecon(); };
+$('insetClose').onclick = () => { state.insetShow = false; $('showInset').checked = false; applyRecon(); };
+$('btnAlign').onclick = startAlignAnimation;
 
 // ------------------------------------------------------- time and display
 // One simulated time unit per real second would make high modes a blur on
@@ -579,6 +716,7 @@ function frame(now) {
     updateTime();
     refreshDisplays();
   }
+  if (state.reconAnim) stepAlignAnimation(now);
   if (state.view3d) { if (scene3d) scene3d.render(); }
   else if (plane.dirty) plane.draw();
   requestAnimationFrame(frame);

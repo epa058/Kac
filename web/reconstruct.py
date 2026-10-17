@@ -34,7 +34,8 @@ smoothing time of the states calibrated from the data. These are numerical
 choices made for truncated data, not part of the theorem, which concerns exact
 infinite data. The resolution is set by the wavelength 2 pi / sqrt(omega_N).
 
-Only numpy and scipy are needed; the module also runs under Pyodide.
+Only numpy and scipy are needed; the module also runs under Pyodide, where the
+large matrix products go through scipy's BLAS (see mm).
 """
 
 from __future__ import annotations
@@ -43,8 +44,35 @@ import math
 import time
 
 import numpy as np
+import scipy.linalg as sla
+from scipy.linalg import blas as _blas, lapack as _lapack
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components, shortest_path
+
+
+def mm(A: np.ndarray, B: np.ndarray) -> np.ndarray:
+    """A @ B for 2-D float64 arrays through BLAS dgemm.
+
+    Native numpy already calls BLAS for @, but under Pyodide (the website) numpy's
+    own matrix product is unoptimised C, 5-20x slower than scipy's OpenBLAS, so
+    the large products go through scipy.linalg.blas. Computed as (B^T A^T)^T: the
+    transposes of C-ordered arrays are Fortran-ordered, so nothing is copied.
+    """
+    A = np.asarray(A, dtype=np.float64)
+    B = np.asarray(B, dtype=np.float64)
+    if B.flags.c_contiguous:
+        b, tb = B.T, 0
+    elif B.flags.f_contiguous:
+        b, tb = B, 1
+    else:
+        b, tb = np.ascontiguousarray(B).T, 0
+    if A.flags.c_contiguous:
+        a, ta = A.T, 0
+    elif A.flags.f_contiguous:
+        a, ta = A, 1
+    else:
+        a, ta = np.ascontiguousarray(A).T, 0
+    return _blas.dgemm(1.0, b, a, trans_a=tb, trans_b=ta).T
 
 
 # ---------------------------------------------------------------------------
@@ -72,6 +100,18 @@ def from_pair_matrix(C: np.ndarray, N: int) -> np.ndarray:
     pos[iu, ju] = np.arange(len(iu))
     pos[ju, iu] = np.arange(len(iu))
     return C[pos[:, :, None, None], pos[None, None, :, :]]
+
+
+def _symmetrize(C: np.ndarray, block: int = 512) -> None:
+    """C <- (C + C^T) / 2 in place, by blocks (no full-size temporary)."""
+    P = C.shape[0]
+    for s in range(0, P, block):
+        e = min(s + block, P)
+        D = C[s:e, s:e]
+        D[...] = 0.5 * (D + D.T)
+        avg = 0.5 * (C[s:e, e:] + C[e:, s:e].T)
+        C[s:e, e:] = avg
+        C[e:, s:e] = avg.T
 
 
 # ---------------------------------------------------------------------------
@@ -107,48 +147,86 @@ def estimate_coupling(omega: np.ndarray, C: np.ndarray, n_use: int = 5):
 # Step 2: approximate characters (localised states)
 # ---------------------------------------------------------------------------
 
-def _low_rank_factor(C: np.ndarray, r_max: int, rng, power_iters: int = 1):
-    """C ~ B B^T for the symmetric positive semidefinite pair matrix C
-    (randomised range finder). Products of N band-limited eigenfunctions span a
-    space of dimension ~ 4N, so C is numerically of low rank."""
+def _low_rank_factor(C: np.ndarray, r_max: int, rng, rel: float = 1e-8):
+    """C ~ B B^T for the symmetric positive semidefinite pair matrix C.
+
+    Products of N band-limited eigenfunctions span a space of dimension ~ 4N, so C
+    is numerically of low rank: its eigenvalues fall by 10^-7 between ranks 3N and
+    4N. Single-pass Nystrom approximation with a stabilising shift (Tropp,
+    Yurtsever, Udell and Cevher, SIAM J. Matrix Anal. Appl. 38 (2017) 1454): one
+    product C @ Omega with an orthonormal P x r_max test matrix. Eigenvalues below
+    rel times the largest are dropped (relative error of B B^T ~ 1e-8).
+    """
     P = C.shape[0]
     k = min(P, r_max)
-    Q = np.linalg.qr(C @ rng.standard_normal((P, k)))[0]
-    for _ in range(power_iters):
-        Q = np.linalg.qr(C @ Q)[0]
-    ev, S = np.linalg.eigh(Q.T @ C @ Q)
-    ev, S = ev[::-1], S[:, ::-1]
-    keep = ev > max(ev[0], 0) * 1e-10
-    return Q @ (S[:, keep] * np.sqrt(ev[keep])), ev[keep]
+    Om = sla.qr(rng.standard_normal((P, k)), mode="economic")[0]
+    Y = mm(C, Om)
+    nu = math.sqrt(P) * np.finfo(float).eps * np.linalg.norm(Y)
+    Y += nu * Om
+    S = mm(Om.T, Y)
+    L = sla.cholesky(0.5 * (S + S.T), lower=True)
+    F = sla.solve_triangular(L, Y.T, lower=True).T             # Y L^{-T}
+    s2, W = sla.eigh(mm(F.T, F))                               # squared singular values of F
+    s2, W = s2[::-1], W[:, ::-1]
+    ev = np.maximum(s2 - nu, 0.0)
+    keep = ev > ev[0] * rel
+    B = mm(F, W[:, keep] * (np.sqrt(ev[keep]) / np.sqrt(s2[keep])))
+    return B, ev[keep]
 
 
 def localized_states(Cn: np.ndarray, N: int, n_starts: int, rng, iters: int = 120,
-                     tol: float = 1e-11, dedupe: float = 0.98):
+                     tol: float = 1e-11, dedupe: float = 0.98, newton_below: float = 1e-3,
+                     trust: float = 0.2):
     """Local maxima of Q(v) = sum Lambda_ijkl v_i v_j v_k v_l / lambda on |v| = 1.
 
-    Iteration v <- Lambda(v, v, v, .) / |Lambda(v, v, v, .)| from random starts;
-    maxima reached from several starts are merged when |<v, v'>| > dedupe.
+    From random starts, iterate v <- Lambda(v, v, v, .) / |Lambda(v, v, v, .)| (the
+    tensor power method; Q is convex, so Q increases at every step: Kofidis and
+    Regalia, SIAM J. Matrix Anal. Appl. 23 (2002) 863). Its convergence is linear and
+    slow near maxima whose Hessian is nearly flat, so once a step is small
+    (1 - |<v_new, v>| < newton_below) a Newton step on the sphere is tried instead.
+    With M = Lambda(v, v, ., .) / lambda, m = M v and q = v^T M v = Q(v), the
+    Riemannian gradient and Hessian are 4 (m - q v) and 4 P (3M - q) P,
+    P = 1 - v v^T, so the step eta (orthogonal to v) solves A eta = m - q v with
+
+        A = -3M + 3(v m^T + m v^T) + q 1 + (1 - 4q) v v^T,
+
+    which is positive definite exactly when v lies in a region where Q is concave
+    along the sphere (near a nondegenerate maximum). The Newton step is used only
+    if the Cholesky factorisation of A succeeds and |eta| < trust; convergence is
+    then quadratic. Maxima reached from several starts are merged when
+    |<v, v'>| > dedupe.
     """
     iu, ju, mult = pair_index(N)
     B, _ = _low_rank_factor(Cn, min(Cn.shape[0], 5 * N + 60), rng)
+    Bt = np.ascontiguousarray(B.T)
     V = rng.standard_normal((n_starts, N))
     V /= np.linalg.norm(V, axis=1, keepdims=True)
     active = np.ones(n_starts, dtype=bool)
-    for _ in range(iters):
+    eye = np.eye(N)
+    for it in range(iters):
         idx = np.flatnonzero(active)
         if not len(idx):
             break
         Vi = V[idx]
-        X = ((Vi[:, iu] * Vi[:, ju] * mult) @ B) @ B.T          # xi_kl(v) = <v, T_kl v>
+        X = mm(mm(Vi[:, iu] * Vi[:, ju] * mult, B), Bt)          # xi_kl(v) = <v, T_kl v>
         M = np.zeros((len(idx), N, N))
         M[:, iu, ju] = X
         M[:, ju, iu] = X
-        G = np.einsum('rkl,rl->rk', M, Vi)                      # Lambda(v, v, v, .)
-        G /= np.linalg.norm(G, axis=1, keepdims=True)
+        m = np.einsum('rkl,rl->rk', M, Vi)                      # Lambda(v, v, v, .) / lambda
+        q = np.einsum('rk,rk->r', m, Vi)
+        G = m / np.linalg.norm(m, axis=1, keepdims=True)
         step = 1.0 - np.abs(np.einsum('rk,rk->r', G, Vi))
+        for a in np.flatnonzero((step < newton_below) & (step >= tol)):
+            v, mv, qa = Vi[a], m[a], q[a]
+            A = -3.0 * M[a] + 3.0 * (np.outer(v, mv) + np.outer(mv, v)) + qa * eye \
+                + (1.0 - 4.0 * qa) * np.outer(v, v)
+            _, eta, info = _lapack.dposv(A, mv - qa * v)
+            if info == 0 and np.linalg.norm(eta) < trust:
+                w = v + eta
+                G[a] = w / np.linalg.norm(w)
         V[idx] = G
         active[idx[step < tol]] = False
-    sim = np.abs(V @ V.T)
+    sim = np.abs(mm(V, V.T))
     keep = []
     for r in range(len(V)):
         if all(sim[r, u] < dedupe for u in keep):
@@ -163,7 +241,12 @@ def localized_states(Cn: np.ndarray, N: int, n_starts: int, rng, iters: int = 12
 def heat_gram(V: np.ndarray, omega: np.ndarray, t: float) -> np.ndarray:
     """G_t(r, s) = v_r^T diag(e^{-t omega}) v_s. For characters xi = v v^T,
     k_t(xi_r, xi_s)^2 = G_t(r, s)^2."""
-    return (V * np.exp(-t * omega)) @ V.T
+    return mm(V * np.exp(-t * omega), V.T)
+
+
+def heat_diag(V: np.ndarray, omega: np.ndarray, t: float) -> np.ndarray:
+    """The diagonal G_t(r, r) of heat_gram."""
+    return (V * V) @ np.exp(-t * omega)
 
 
 def local_distances(V: np.ndarray, omega: np.ndarray, t: float):
@@ -192,7 +275,7 @@ def _smacof(D: np.ndarray, W: np.ndarray, X: np.ndarray, iters: int = 400, tol: 
     Vm = -W.copy()
     np.fill_diagonal(Vm, 0.0)
     np.fill_diagonal(Vm, -Vm.sum(1))
-    Vp = np.linalg.pinv(Vm)
+    Vp = sla.pinvh(Vm)
     prev = np.inf
     for _ in range(iters):
         dX = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
@@ -239,9 +322,10 @@ def embed_points(D: np.ndarray, radius: float):
         Dg = shortest_path(csr_matrix(Ac), directed=False)
         m = len(idx)
         J = np.eye(m) - 1.0 / m
-        Bc = -0.5 * J @ (Dg ** 2) @ J
-        ev, E = np.linalg.eigh(Bc)
-        X0 = E[:, -2:] * np.sqrt(np.maximum(ev[-2:], 0.0))
+        Bc = -0.5 * mm(mm(J, Dg ** 2), J)
+        ev, E = sla.eigh(Bc)
+        E2 = E[:, -2:] * np.sign(E[np.abs(E[:, -2:]).argmax(0), [-2, -1]])  # fix the signs
+        X0 = E2 * np.sqrt(np.maximum(ev[-2:], 0.0))
         W = (Ac > 0).astype(float)
         Xc, stress = _smacof(Ac, W, X0)
         Xc -= Xc.min(0)
@@ -258,36 +342,65 @@ def embed_points(D: np.ndarray, radius: float):
 # Step 5: distance to the boundary and the boundary curve
 # ---------------------------------------------------------------------------
 
-def boundary_distances(V: np.ndarray, omega: np.ndarray, ts: np.ndarray):
+def boundary_distances(V: np.ndarray, omega: np.ndarray, ts: np.ndarray,
+                       t_cal=(4.0, 8.0, 16.0), deep_frac: float = 0.25, cap: float = 2.0):
     """Distance from each state to the boundary from its heat diagonal.
 
-    Near a straight boundary at distance d, a delta smoothed for time tau has
-    G_t = A (1 - e^{-d^2/(t+tau)}) / (t + tau)   (method of images; this is the
-    finite-time form of van den Berg's  dist^2 = -lim t log(1 - 4 pi t p_t(x,x))).
-    (A, tau, d) are fitted to log G_t over the times ts by least squares on a grid.
-    Returns d and a flag for states where d is only a lower bound.
+    Near a straight boundary at distance d, a delta smoothed by the heat flow for
+    a time tau has (method of images)
+
+        G_t = A (1 - e^{-d^2/(t+tau)}) / (t + tau),
+
+    the finite-time form of van den Berg's  dist^2 = -lim t log(1 - 4 pi t p_t(x,x)).
+
+    1. The smoothing time tau is common to all states (they are maximisers of the
+       same functional), so it is calibrated once, from the deepest states (largest
+       G at the longest calibration time), where G_t ~ A / (t + tau).
+    2. For each state, A and d are fitted to log G_t over the times ts (small, so
+       that only the nearest boundary is felt) by least squares on a grid of d.
+    3. Where two boundaries are within reach (corners, narrow parts) the one-wall
+       model can fit best with d -> 0; for those states d is taken instead from the
+       smallest times with the calibrated A, d^2 = -(t+tau) log(1 - G_t (t+tau)/A).
+    4. d is capped at cap * sqrt(t_max + tau), beyond which the boundary is not
+       felt; capped values are only lower bounds (flag returned).
+
+    ts and t_cal are absolute times (t_cal in units of 1/omega_N).
     """
-    Gd = np.clip(np.array([np.diag(heat_gram(V, omega, t)) for t in ts]), 1e-300, None)
-    taus = np.geomspace(0.2, 8.0, 48) / omega[-1]
-    ds = np.geomspace(0.03, 6.0, 160) * math.sqrt(ts[-1])
-    T = ts[:, None, None] + taus[None, :, None]
-    base = np.log(-np.expm1(-ds[None, None, :] ** 2 / T)) - np.log(T)
-    lg = np.log(Gd)
-    R = lg.shape[1]
-    best_err = np.full(R, np.inf)
-    best_d = np.zeros(R)
-    best_i = np.zeros(R, dtype=int)
-    for a in range(len(taus)):                         # loop keeps memory small
-        res = lg[:, None, :] - base[:, a, :, None]     # (nt, nd, R)
-        res -= res.mean(0, keepdims=True)              # optimal log A
-        err = (res ** 2).sum(0)                        # (nd, R)
-        j = err.argmin(0)
-        e = err[j, np.arange(R)]
-        better = e < best_err
-        best_err[better] = e[better]
-        best_d[better] = ds[j[better]]
-        best_i[better] = j[better]
-    return best_d, best_i == len(ds) - 1
+    wN = omega[-1]
+    tc = np.asarray(t_cal, dtype=float) / wN
+    Gc = np.array([heat_diag(V, omega, t) for t in tc])                  # (nc, R)
+    deep = Gc[-1] >= np.quantile(Gc[-1], 1 - deep_frac)
+    A_s, tau_s = [], []
+    for r in np.flatnonzero(deep):
+        slope, icpt = np.polyfit(tc, 1.0 / Gc[:, r], 1)                   # 1/G = (t + tau)/A
+        if slope > 0:
+            A_s.append(1.0 / slope)
+            tau_s.append(icpt / slope)
+    A = float(np.median(A_s))
+    tau = float(max(np.median(tau_s), 0.0))
+
+    G = np.clip(np.array([heat_diag(V, omega, t) for t in ts]), 1e-300, None)
+    T = ts[:, None] + tau
+    ds = np.geomspace(0.01, 8.0, 300) * math.sqrt(ts[-1])
+    base = np.log(-np.expm1(-ds[None, :] ** 2 / T)) - np.log(T)           # (nt, nd)
+    res = np.log(G)[:, None, :] - base[:, :, None]                         # (nt, nd, R)
+    res -= res.mean(0, keepdims=True)                                      # optimal log A_r
+    j = (res ** 2).sum(0).argmin(0)
+    d = ds[j]
+
+    collapsed = j <= 2
+    if np.any(collapsed):
+        alt = np.full(G.shape[1], np.nan)
+        for k in range(min(3, len(ts))):
+            h = np.clip(G[k] * (ts[k] + tau) / A, 0.0, 1.0 - 1e-12)
+            dk = np.sqrt(-(ts[k] + tau) * np.log1p(-h))
+            ok = (1.0 - h > 0.02) & np.isnan(alt)
+            alt[ok] = dk[ok]
+        fill = collapsed & ~np.isnan(alt)
+        d[fill] = alt[fill]
+
+    dmax = cap * math.sqrt(ts[-1] + tau)
+    return np.minimum(d, dmax), d >= dmax
 
 
 def _marching_squares(F: np.ndarray):
@@ -336,7 +449,13 @@ def _marching_squares(F: np.ndarray):
 
 def disk_union_boundary(X: np.ndarray, rad: np.ndarray, res: int = 320):
     """Outer boundary curves of the union of the disks B(X_r, rad_r), as closed
-    polygons, largest first (more than one only if the union is disconnected)."""
+    polygons, largest first (more than one only if the union is disconnected).
+
+    The curves are the zero set of max_r (rad_r - |x - X_r|) on a grid. Whether two
+    disks that overlap, or miss each other, by less than a grid cell come out joined
+    would depend on how the grid happens to fall, so such disks are counted as
+    connected: if the grid shows more pieces than the graph "gap < one cell" has,
+    the level is lowered by half a cell, which joins them."""
     lo = (X - rad[:, None]).min(0)
     hi = (X + rad[:, None]).max(0)
     pad = 0.04 * (hi - lo).max()
@@ -350,6 +469,17 @@ def disk_union_boundary(X: np.ndarray, rad: np.ndarray, res: int = 320):
     GX, GY = np.meshgrid(gx, gy)
     for (x, y), r in zip(X, rad):
         np.maximum(F, r - np.hypot(GX - x, GY - y), out=F)
+    E = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
+    pieces = connected_components(csr_matrix(E < rad[:, None] + rad[None, :] + hstep), directed=False)[0]
+    loops = _outer_loops(F, lo, hstep)
+    if len(loops) > pieces:
+        loops = _outer_loops(F + 0.5 * hstep, lo, hstep)
+    loops = [ap for ap in loops if ap[0] >= 0.02 * loops[0][0]] if loops else loops
+    return [P for _, P in loops]
+
+
+def _outer_loops(F: np.ndarray, lo: np.ndarray, hstep: float):
+    """(area, polygon) of the outer zero-level curves of F, largest first."""
     loops = []
     for pts in _marching_squares(F):
         if len(pts) < 4:
@@ -358,13 +488,12 @@ def disk_union_boundary(X: np.ndarray, rad: np.ndarray, res: int = 320):
         P = np.c_[lo[0] + rc[:, 1] * hstep, lo[1] + rc[:, 0] * hstep]
         loops.append((_poly_area_perimeter(P)[0], P))
     loops.sort(key=lambda ap: -ap[0])
-    loops = [ap for ap in loops if ap[0] >= 0.02 * loops[0][0]] if loops else loops
     # keep outer curves only (drop holes, i.e. loops inside a larger loop)
     outer = []
     for a, P in loops:
         if not any(_inside(P.mean(0), Q) for _, Q in outer):
             outer.append((a, P))
-    return [P for _, P in outer]
+    return outer
 
 
 def _inside(pt, P):
@@ -389,7 +518,7 @@ def _poly_area_perimeter(P: np.ndarray):
 # ---------------------------------------------------------------------------
 
 def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
-                t_dist: float = 8.0, t_fit=(4.0, 8.0, 16.0, 32.0), lipschitz: bool = False,
+                t_dist: float = 8.0, t_fit=(2.0, 4.0, 8.0, 16.0), lipschitz: bool = False,
                 overwrite: bool = False, progress=None) -> dict:
     """Reconstruct the drum from (omega, Lambda).
 
@@ -416,8 +545,7 @@ def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
     # T_kl = Lambda_..kl / lambda (in place when the caller allows it: C can be large)
     Cn = C if overwrite else C.copy()
     Cn *= 1.0 / lam
-    Cn += Cn.T
-    Cn *= 0.5
+    _symmetrize(Cn)
 
     say("finding approximate characters")
     t1 = time.perf_counter()
@@ -435,9 +563,7 @@ def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
     say("distances to the boundary")
     t1 = time.perf_counter()
     ts = np.asarray(t_fit, dtype=float) / omega[-1]
-    dB, censored = boundary_distances(V, omega, ts)
-    # a censored distance is only a lower bound; cap it so the disk stays a lower bound
-    rad = np.where(censored, np.minimum(dB, 2.0 * math.sqrt(ts[-1])), dB)
+    rad, censored = boundary_distances(V, omega, ts)
     # the distance to the boundary is 1-Lipschitz: d(x_r) <= d(x_s) + |x_r - x_s|
     if lipschitz:
         E = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
@@ -498,7 +624,8 @@ def _resample(P: np.ndarray, n: int):
 def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, iters: int = 40):
     """Rigid motion (rotation, translation, optional reflection) carrying the
     reconstructed boundary onto the original polygon by iterative closest points,
-    tried from several initial angles and both orientations.
+    started from n_angles initial angles in both orientations (all starts are
+    iterated together).
 
     Uses only the two shapes. Returns the aligned boundary and points and the
     distances between the curves (Hausdorff, mean), in the original's units.
@@ -509,32 +636,43 @@ def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, it
     cQ = _centroid(Q)
     sq = _resample(Q, 400) - cQ
     sp = _resample(P, 400)
+    refl = np.repeat([1.0, -1.0], n_angles)                         # (S,)
+    th = np.tile(np.linspace(0, 2 * np.pi, n_angles, endpoint=False), 2)
+    A0 = sq[None, :, :] * np.stack([np.ones_like(refl), refl], 1)[:, None, :]   # reflected copies
+    a = A0 - A0.mean(1, keepdims=True)
+    tr = np.tile(cP, (len(th), 1))
+
+    def place(th, tr):
+        c, s_ = np.cos(th)[:, None], np.sin(th)[:, None]
+        return np.stack([c * A0[..., 0] - s_ * A0[..., 1], s_ * A0[..., 0] + c * A0[..., 1]], -1) + tr[:, None, :]
+
+    for _ in range(iters):
+        Y = place(th, tr)
+        tgt = _closest_on_polygon(Y.reshape(-1, 2), P)[0].reshape(Y.shape)
+        mt = tgt.mean(1)
+        b = tgt - mt[:, None, :]
+        # 2-D Procrustes: the best rotation angle in closed form
+        th_new = np.arctan2((a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]).sum(1),
+                            (a[..., 0] * b[..., 0] + a[..., 1] * b[..., 1]).sum(1))
+        ma = A0.mean(1)
+        c, s_ = np.cos(th_new), np.sin(th_new)
+        tr_new = mt - np.stack([c * ma[:, 0] - s_ * ma[:, 1], s_ * ma[:, 0] + c * ma[:, 1]], 1)
+        done = np.allclose(th_new, th, atol=1e-10, rtol=0) and np.allclose(tr_new, tr, atol=1e-10, rtol=0)
+        th, tr = th_new, tr_new
+        if done:
+            break
+    Y = place(th, tr)
+    d1all = _closest_on_polygon(Y.reshape(-1, 2), P)[1].reshape(len(th), -1)
     best = None
-    for refl in (1.0, -1.0):
-        Fm = np.diag([1.0, refl])
-        for th in np.linspace(0, 2 * np.pi, n_angles, endpoint=False):
-            R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]]) @ Fm
-            tr = cP.copy()
-            for _ in range(iters):
-                Y = sq @ R.T + tr
-                tgt, _ = _closest_on_polygon(Y, P)
-                # Procrustes (rotation only) between sq@Fm and tgt
-                A0 = sq @ Fm.T
-                ma, mt = A0.mean(0), tgt.mean(0)
-                U_, _, Wt = np.linalg.svd((A0 - ma).T @ (tgt - mt))
-                Rot = (U_ @ Wt).T
-                if np.linalg.det(Rot) < 0:
-                    U_[:, -1] *= -1
-                    Rot = (U_ @ Wt).T
-                R = Rot @ Fm
-                tr = mt - ma @ Rot.T
-            Y = sq @ R.T + tr
-            d1 = _closest_on_polygon(Y, P)[1]
-            d2 = _closest_on_polygon(sp, Y)[1]
-            score = float(np.mean(d1 ** 2) + np.mean(d2 ** 2))
-            if best is None or score < best[0]:
-                best = (score, R, tr, d1, d2)
-    _, R, tr, d1, d2 = best
+    for k in np.argsort((d1all ** 2).mean(1))[:4]:      # the few best one-sided fits
+        d1 = d1all[k]
+        d2 = _closest_on_polygon(sp, Y[k])[1]
+        score = float(np.mean(d1 ** 2) + np.mean(d2 ** 2))
+        if best is None or score < best[0]:
+            best = (score, k, d1, d2)
+    _, k, d1, d2 = best
+    R = np.array([[np.cos(th[k]), -np.sin(th[k])], [np.sin(th[k]), np.cos(th[k])]]) @ np.diag([1.0, refl[k]])
+    tr = tr[k]
     out = {
         "rotation": R,                    # x  ->  R (x - center) + translation
         "center": cQ,
@@ -542,7 +680,7 @@ def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, it
         "boundary": (Q - cQ) @ R.T + tr,
         "hausdorff": float(max(d1.max(), d2.max())),
         "mean_distance": float(0.5 * (d1.mean() + d2.mean())),
-        "reflected": bool(np.linalg.det(R) < 0),
+        "reflected": bool(refl[k] < 0),
     }
     if recon_points is not None:
         out["points"] = (np.asarray(recon_points) - cQ) @ R.T + tr

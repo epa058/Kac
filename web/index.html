@@ -85,7 +85,7 @@
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li><b>φ⁴ interaction</b> evolves φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode; the bars show how energy spreads to other modes.</li>
-        <li><b>Reconstruct the drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed curve is drawn on the original for comparison.</li>
+        <li><b>Reconstruct the drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart.</li>
       </ul>
     </details>
   </aside>
@@ -115,6 +115,7 @@
         <label class="check"><input type="checkbox" id="showRecon" checked> Show</label>
         <label class="check"><input type="checkbox" id="showPoints" checked> Points</label>
         <label class="check"><input type="checkbox" id="showDisks"> Disks</label>
+        <label class="check"><input type="checkbox" id="showInset" checked> Inset</label>
       </div>
     </div>
   </aside>
@@ -162,6 +163,22 @@
         <label class="check"><input type="checkbox" id="wire"> Mesh lines</label>
         <button id="btnFit" title="Reset camera">Reset view</button>
       </span>
+    </div>
+  </div>
+
+  <!-- the reconstruction in its own chart, as the data determine it -->
+  <div id="inset" class="card hidden">
+    <div class="inset-head">
+      <div>
+        <div class="title">From (ω, Λ) alone</div>
+        <div class="subtitle">The data fix the drum only up to a rigid motion: position, rotation and handedness of this chart are arbitrary.</div>
+      </div>
+      <button id="insetClose" class="icon-x" title="Hide the inset">×</button>
+    </div>
+    <canvas id="insetCanvas"></canvas>
+    <div class="inset-foot">
+      <button id="btnAlign" class="primary" title="Animate the rigid motion that carries this chart onto the original">Show the rigid motion</button>
+      <span id="insetCaption" class="small muted"></span>
     </div>
   </div>
 

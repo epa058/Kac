@@ -81,9 +81,9 @@ N(N+1)/2 × N(N+1)/2 "pair matrix". The steps follow the notes:
 2. **Characters**: the T_kl = (Λ_ijkl/λ)_ij are compressions of multiplication by u_k u_l.
    With finitely many modes they do not commute, so characters are approximated by the
    local maxima of Q(v) = Λ(v, v, v, v) on the unit sphere of ℝ^N (the tensor power method,
-   which does converge in finite dimension): each maximiser is a band-limited state
-   concentrated near one point x, and v vᵀ is the character E(x) smoothed at the shortest
-   retained wavelength.
+   which does converge in finite dimension, finished by Newton steps on the sphere once it
+   is close to a maximum): each maximiser is a band-limited state concentrated near one
+   point x, and v vᵀ is the character E(x) smoothed at the shortest retained wavelength.
 3. **Distances**: k_t(ξ, η)² = Σ_kl e^{−t(ω_k+ω_l)} ξ_kl η_kl = p_t(x, y)²; the normalised
    ratio gives |x − y|² ≈ −4(t + τ) log(p_t(x,y)/√(p_t(x,x) p_t(y,y))) for neighbouring
    points, with the smoothing time τ of the states read off from the data.
@@ -91,32 +91,67 @@ N(N+1)/2 × N(N+1)/2 "pair matrix". The steps follow the notes:
    (over-determined trilateration, initialised by Isomap); the result is fixed up to a rigid
    motion.
 5. **Boundary**: each point's distance to the boundary is fitted from its heat diagonal
-   (the finite-time form of van den Berg's dist² = −lim t log(1 − 4πt p_t(x,x))), and the
-   boundary is drawn as the envelope of the inscribed disks.
+   at short times (the finite-time form of van den Berg's
+   dist² = −lim t log(1 − 4πt p_t(x,x))), with the smoothing time of the states calibrated
+   once on the deepest points; where a corner or a narrow part puts two walls within reach,
+   a direct formula replaces the one-wall fit. The boundary is drawn as the envelope of the
+   inscribed disks (disks less than one grid cell apart are drawn joined).
 
-For display only, the reconstructed curve is then moved onto the original by the rigid
-motion (reflections allowed) that fits best, found by iterative closest points; the panel
-reports λ̂, the Hausdorff and mean distances between the curves and the area ratio.
+The result is shown in two ways:
+
+- **On the original** (dashed amber curve, with optional points and inscribed disks, in 2D
+  and 3D). For this comparison only, the reconstructed curve is moved onto the original by
+  the rigid motion (reflections allowed) that fits best, found by iterative closest points;
+  the panel reports λ̂, the Hausdorff and mean distances between the curves and the area
+  ratio.
+- **In its own chart** (inset, bottom left): the reconstruction exactly as the data give it,
+  with a scale bar, since the chart is metric but its position, rotation and handedness are
+  arbitrary. **Show the rigid motion** places this chart beside the original and animates
+  the reflection (if one is needed), rotation and translation that carry it onto the
+  original.
 
 Accuracy (6000-node mesh, λ = 2.5; distances as fractions of the diameter; resolution is the
 wavelength 2π/√ω_N):
 
 | shape | N | λ̂ | Hausdorff | mean distance | area ratio | resolution | time (s) |
 |---|---|---|---|---|---|---|---|
-| L | 60 | 2.4973 | 0.101 | 0.027 | 0.83 | 0.130 | 3.3 |
-| L | 80 | 2.4984 | 0.093 | 0.019 | 0.89 | 0.113 | 8.2 |
-| L | 100 | 2.4906 | 0.077 | 0.014 | 0.92 | 0.101 | 13.3 |
-| rectangle 2 × 1 | 80 | 2.4927 | 0.085 | 0.015 | 0.92 | 0.117 | 6.5 |
-| triangle | 80 | 2.4924 | 0.184 | 0.023 | 0.87 | 0.109 | 6.8 |
-| kite | 80 | 2.4980 | 0.205 | 0.029 | 0.80 | 0.094 | 6.9 |
-| star | 80 | 2.4901 | 0.183 | 0.045 | 0.77 | 0.115 | 6.7 |
+| L | 60 | 2.4973 | 0.070 | 0.015 | 0.97 | 0.130 | 2.9 |
+| L | 80 | 2.4984 | 0.061 | 0.012 | 0.97 | 0.113 | 5.2 |
+| L | 100 | 2.4906 | 0.049 | 0.010 | 0.98 | 0.101 | 9.7 |
+| rectangle 2 × 1 | 80 | 2.4927 | 0.052 | 0.011 | 0.99 | 0.117 | 4.1 |
+| triangle | 80 | 2.4924 | 0.098 | 0.014 | 0.95 | 0.109 | 4.6 |
+| kite | 80 | 2.4980 | 0.151 | 0.018 | 0.91 | 0.094 | 4.7 |
+| star | 80 | 2.4901 | 0.099 | 0.024 | 0.87 | 0.115 | 4.7 |
+| 6-gon with a spike (area 29) | 60 | 2.4893 | 0.119 | 0.019 | 0.93 | 0.134 | 2.2 |
+| same | 100 | 2.4965 | 0.094 | 0.013 | 0.96 | 0.106 | 9.6 |
 
-The error is set by the resolution: edges are found to within a few per cent of the
+The error is set by the resolution: edges are found to within about one per cent of the
 diameter, while corners are rounded at the scale of the wavelength (the Hausdorff distance
-is attained at the sharpest corner) and features narrower than it are lost; parts joined
+is attained at the sharpest corner or spike) and features narrower than it are lost; a large
+drum needs more modes for the same detail, since the wavelength grows with its size; parts joined
 only by such a neck are reported as separate pieces. It decreases as N grows. Times are for
-native Python; in the browser expect several times longer, and memory grows like N⁴/4
-(N = 100 stores 25 million entries).
+native Python on two cores; memory grows like N⁴/4 (N = 100 stores 25 million entries).
+
+### Speed
+
+Almost all the time goes into two dense matrix computations: building Λ (the pair matrix
+Zᵀ Z, about n·N⁴/8 multiply-adds for n mesh nodes) and the tensor power iteration of step 2
+(products with a rank-~4N factor of Λ). Both run in BLAS, so writing them in C++ would not
+make them faster natively. In the browser, however, Pyodide's numpy has no BLAS: its matrix
+product runs at ~0.5 GFLOP/s, against ~4 GFLOP/s for the OpenBLAS inside Pyodide's scipy.
+The code therefore calls `scipy.linalg.blas` directly (`dsyrk` for Λ, `dgemm` elsewhere)
+and uses scipy's LAPACK instead of `numpy.linalg`. With the Newton finish of step 2 (about
+3× fewer iterations) and a single-pass Nyström factor of Λ, the reconstruction of the
+6-gon above takes, in a Chromium browser on an 8-thread Windows PC:
+
+| | N = 60, before | N = 60, now | N = 100, now |
+|---|---|---|---|
+| modes | 1.7 s | 1.2 s | 2.8 s |
+| Λ | 141 s | 3.2 s | 43 s |
+| reconstruction | 63 s | 4.3 s | 48 s |
+| comparison with the original | 3.0 s | 1.0 s | 0.9 s |
+
+The browser runs on one core; native Python uses all of them.
 
 ## Numerics (`solver.py`)
 

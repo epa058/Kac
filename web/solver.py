@@ -28,6 +28,7 @@ import time
 
 import numpy as np
 import scipy.linalg
+import scipy.linalg.blas
 import scipy.sparse as sp
 try:
     from scipy.sparse.linalg import eigsh          # ARPACK
@@ -514,7 +515,7 @@ def nodal_weights(p: np.ndarray, tri: np.ndarray) -> np.ndarray:
 
 
 def vertex_tensor(modes: np.ndarray, weights: np.ndarray, coupling: float = 1.0,
-                  n: int | None = None, chunk: int = 2048) -> np.ndarray:
+                  n: int | None = None, chunk_entries: int = 10_000_000) -> np.ndarray:
     """Lambda_ijkl = coupling * int u_i u_j u_k u_l dx for i, j, k, l < n.
 
     The integral uses the nodal quadrature, so that
@@ -526,18 +527,45 @@ def vertex_tensor(modes: np.ndarray, weights: np.ndarray, coupling: float = 1.0,
     Returned as the pair matrix C[(ij), (kl)], i <= j, k <= l, in numpy's
     triu_indices order: the full symmetric tensor without its 24-fold repetition.
     reconstruct.from_pair_matrix converts back for small n.
+
+    C = Z^T Z with Z[x, (ij)] = sqrt(w_x) u_i(x) u_j(x), accumulated over blocks of
+    nodes by the BLAS symmetric rank-k update (dsyrk), which computes one triangle
+    (half the work of a general product) in place. Under Pyodide this matters:
+    numpy's own matrix product is not BLAS-backed there and is ~10x slower than
+    scipy's OpenBLAS.
     """
     U = modes if n is None else modes[:n]
     N = U.shape[0]
     iu, ju = np.triu_indices(N)
+    P = len(iu)
     used = np.flatnonzero((weights > 0) & np.any(U != 0, axis=0))
-    C = np.zeros((len(iu), len(iu)))
-    chunk = max(128, min(chunk, int(2e7 // max(len(iu), 1))))
+    chunk = max(64, int(chunk_entries // max(P, 1)))
+    syrk = getattr(scipy.linalg.blas, "dsyrk", None)
+    C = np.zeros((P, P), order="F")
     for s in range(0, len(used), chunk):
         idx = used[s:s + chunk]
-        Z = np.sqrt(weights[idx])[:, None] * (U[iu][:, idx].T * U[ju][:, idx].T)
-        C += Z.T @ Z
-    return coupling * C
+        Uc = U[:, idx]
+        Zt = Uc[iu] * Uc[ju]                       # (P, m): rows are the pair products
+        Zt *= np.sqrt(weights[idx])
+        if syrk is not None:                       # C += Zt Zt^T, upper triangle
+            C = syrk(1.0, Zt.T, beta=1.0, c=C, trans=1, lower=0, overwrite_c=1)
+        else:
+            C += Zt @ Zt.T
+    if syrk is not None:
+        _fill_lower(C)
+    C *= coupling
+    return C.T                                     # symmetric; C-ordered view
+
+
+def _fill_lower(C: np.ndarray, block: int = 512) -> None:
+    """Copy the upper triangle of a square matrix into its lower triangle, in place
+    and by blocks (no full-size temporary)."""
+    P = C.shape[0]
+    for s in range(0, P, block):
+        e = min(s + block, P)
+        D = C[s:e, s:e]
+        C[s:e, s:e] = np.triu(D) + np.triu(D, 1).T
+        C[e:, s:e] = C[s:e, e:].T
 
 
 # ---------------------------------------------------------------------------
