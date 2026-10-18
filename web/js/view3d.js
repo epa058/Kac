@@ -251,6 +251,16 @@ export class Scene3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(recon.points.flatMap((p) => [p[0], p[1], z]), 3));
       this.reconGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xd97706, size: 4, sizeAttenuation: false })));
     }
+    if (recon.fit) {
+      const g = new THREE.BufferGeometry().setFromPoints(recon.fit.map((p) => new THREE.Vector3(p[0], p[1], 2 * z)));
+      const line = new THREE.LineLoop(g, new THREE.LineDashedMaterial({
+        color: 0x0d9488, dashSize: 0.008 * this.D, gapSize: 0.014 * this.D }));
+      line.computeLineDistances();
+      this.reconGroup.add(line);
+      const gp = new THREE.BufferGeometry();
+      gp.setAttribute('position', new THREE.Float32BufferAttribute(recon.fit.flatMap((p) => [p[0], p[1], 2 * z]), 3));
+      this.reconGroup.add(new THREE.Points(gp, new THREE.PointsMaterial({ color: 0x0d9488, size: 7, sizeAttenuation: false })));
+    }
   }
 
   hideMode() {

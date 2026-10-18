@@ -33,7 +33,7 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from solver import PolygonError, reconstruct_payload, solve_payload  # noqa: E402
+from solver import PolygonError, fitpoly_payload, reconstruct_payload, solve_payload  # noqa: E402
 
 # Explicit MIME types: on Windows the registry can map .js to text/plain,
 # which makes browsers refuse to load ES modules.
@@ -81,7 +81,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/solve", "/api/reconstruct"):
+        if self.path not in ("/api/solve", "/api/reconstruct", "/api/fitpoly"):
             self._send_json(404, {"error": "unknown endpoint"})
             return
         try:
@@ -92,6 +92,12 @@ class Handler(SimpleHTTPRequestHandler):
                 sys.stderr.write("  solved: %d nodes, %d modes, %.2fs (%s)\n"
                                  % (result["n_nodes"], result["n_modes"], result["time_total"],
                                     result["eigensolver"]))
+            elif self.path == "/api/fitpoly":
+                result = fitpoly_payload(payload)
+                sys.stderr.write("  best-fit polygon: %d vertices, eigenvalue mismatch %.1e, vertex mismatch %.1e"
+                                 " (%s), %.1fs\n"
+                                 % (result["n_vertices"], result["rms_mismatch"], result["vertex_mismatch"],
+                                    "consistent" if result["consistent"] else "inconsistent", result["time"]))
             else:
                 result = reconstruct_payload(payload)
                 sys.stderr.write("  reconstructed from N = %d modes: lambda %.4g (true %.4g), "

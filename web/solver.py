@@ -577,6 +577,7 @@ def _b64(a: np.ndarray, dtype: str) -> str:
 
 
 _CACHE: dict = {}          # last solutions, for reconstruct requests
+_RECON: dict = {}          # last reconstructions' data, for polygon-fit requests
 _NEXT_ID = [1]
 
 
@@ -653,13 +654,26 @@ def reconstruct_payload(payload: dict) -> dict:
     t_data = time.perf_counter() - t0
 
     n_entries = int(Lam.size)
+    iu, ju = np.triu_indices(n_lam)
+    dpos = np.flatnonzero(iu == ju)
+    Lnn = Lam[np.ix_(dpos, dpos)].copy()             # Lambda_nnmm, kept for the polygon fit
     out = rc.reconstruct(omega, Lam, overwrite=True)  # data only: (omega, Lambda)
     del Lam
     al = rc.align_to(r["polygon"], out["boundary"], out["points"])
     diam = float(np.max(np.hypot(*(r["polygon"][:, None, :] - r["polygon"][None, :, :]).transpose(2, 0, 1))))
     Rm, c, tr = al["rotation"], al["center"], al["translation"]
     place = lambda Z: ((np.asarray(Z) - c) @ Rm.T + tr).tolist()
+    # what the polygon fit may use: the data (omega, Lambda_nnmm, coupling estimate) and the
+    # reconstructed curve; the original polygon only for the comparison afterwards
+    rid = _NEXT_ID[0]
+    _NEXT_ID[0] += 1
+    _RECON[rid] = {"omega": omega.copy(), "Lnn": Lnn, "coupling": out["coupling"],
+                   "curve": out["boundary"], "target_nodes": int(target_lam),
+                   "original": r["polygon"]}
+    for old in sorted(_RECON)[:-3]:
+        del _RECON[old]
     return {
+        "recon_id": rid,
         "n_lambda": n_lam,
         "n_entries": n_entries,
         "omega_max": float(omega[-1]),
@@ -684,6 +698,70 @@ def reconstruct_payload(payload: dict) -> dict:
         "time_data": t_data,
         "time_reconstruct": out["timings"]["total"],
     }
+
+
+def fitpoly_payload(payload: dict) -> dict:
+    """Best-fit polygon to the data of a previous reconstruction (polyfit.py).
+
+    Request: {recon_id, n_vertices (optional; omitted or "auto" chooses it)}. The fit
+    sees only omega, Lambda_nnmm, the coupling estimate and the reconstructed curve.
+    The comparison with the original polygon (align_to) is done afterwards.
+    """
+    import polyfit
+    import reconstruct as rc
+    entry = _RECON.get(payload.get("recon_id"))
+    if entry is None:
+        raise PolygonError("reconstruct the drum first (the reconstruction is no longer cached)")
+    nv = payload.get("n_vertices", "auto")
+    nv = None if nv in (None, "auto", "", 0) else int(nv)
+    if nv is not None and not 3 <= nv <= 30:
+        raise PolygonError("the number of vertices must be between 3 and 30")
+    f = polyfit.fit_polygon(entry["omega"], entry["Lnn"], entry["coupling"], entry["curve"],
+                            entry["target_nodes"], n_fit=min(60, len(entry["omega"])), vertices=nv)
+    P = f["polygon"]
+    orig = entry["original"]
+    al = rc.align_to(orig, P, dense=2000)
+    Rm, c, tr = al["rotation"], al["center"], al["translation"]
+    Pa = (P - c) @ Rm.T + tr
+    diam = float(np.max(np.hypot(*(orig[:, None, :] - orig[None, :, :]).transpose(2, 0, 1))))
+    vdist = np.min(np.hypot(*(Pa[:, None, :] - orig[None, :, :]).transpose(2, 0, 1)), axis=1)
+    return {
+        "polygon": P.tolist(),                          # in the reconstructed chart
+        "aligned_polygon": Pa.tolist(),                 # after the best rigid motion onto the original
+        "rotation": Rm.tolist(), "center": c.tolist(), "translation": tr.tolist(),
+        "reflected": al["reflected"],
+        "n_vertices": f["n_vertices"],
+        "vertices_fixed": nv is not None,
+        "n_vertices_original": int(len(orig)),
+        "angles": f["angles"].tolist(),
+        "rms_mismatch": f["rms_mismatch"],
+        "max_mismatch": f["max_mismatch"],
+        "vertex_mismatch": f["vertex_mismatch"],
+        "accuracy_eigenvalues": f["accuracy_eigenvalues"],
+        "accuracy_vertex": f["accuracy_vertex"],
+        "consistent": f["consistent"],
+        "coupling_fit": f["coupling"],
+        "coupling_estimate": f["coupling_estimate"],
+        "trials": {str(k): v for k, v in f["trials"].items()},
+        "n_eigenvalues": f["n_eigenvalues"],
+        "n_vertex_entries": f["n_vertex_entries"],
+        "hausdorff": al["hausdorff"],
+        "mean_distance": al["mean_distance"],
+        "vertex_error": float(vdist.max()),             # fitted vertex to nearest original vertex
+        "diameter": diam,
+        "time": f["time"],
+    }
+
+
+def fitpoly_json(request_json: str) -> str:
+    import json
+    try:
+        return json.dumps(fitpoly_payload(json.loads(request_json)))
+    except PolygonError as e:
+        return json.dumps({"error": str(e)})
+    except Exception as e:
+        import traceback
+        return json.dumps({"error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()})
 
 
 def reconstruct_json(request_json: str) -> str:

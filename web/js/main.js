@@ -35,6 +35,8 @@ const state = {
   // reconstruction from (omega, Lambda)
   solveParams: null, recon: null, reconShow: true, reconPoints: true, reconDisks: false,
   insetShow: true, reconAnim: null,
+  // best-fit polygon to the same data (assumes a polygon)
+  fit: null, fitShow: true,
 };
 const lambdaValue = () => state.lambdaRef * Math.pow(10, state.lambdaExp);
 const ampValue = () => Math.pow(10, state.ampExp);
@@ -200,7 +202,7 @@ $('btnContinue').onclick = async () => {
 $('btnEdit').onclick = () => {
   state.locked = false;
   state.sol = null; state.modeData = null; state.dyn = null;
-  state.recon = null; state.reconAnim = null; applyRecon();
+  state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
   setPlaying(false);
   plane.setField(null);
   if (scene3d) scene3d.setSolution(null);
@@ -228,7 +230,7 @@ function showSolution(sol) {
   const s1 = state.dyn.selfCoupling(0);
   state.lambdaRef = nice1(0.05 * 16 * sol.evals[0] * sol.umax[0] * sol.umax[0] / s1);
   updateLambdaLabel();
-  state.recon = null; state.reconAnim = null; applyRecon();
+  state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
   $('reconInfo').innerHTML = 'Uses only the eigenvalues ω₁…ω_N and the vertex Λ_ijkl (i, j, k, l ≤ N) at the current λ; ' +
     'the mesh and eigenfunctions are not passed to the reconstruction.';
   $('reconToggles').classList.add('hidden');
@@ -427,15 +429,21 @@ $('amp').oninput = (e) => {
 // it is drawn at the intermediate pose instead of the final, aligned one.
 function applyRecon() {
   const r = state.recon;
+  const fit = state.fit;
   let o = null;
-  if (r && (state.reconShow || state.reconAnim)) {
-    const a = state.reconAnim;
-    const map = a ? reconPose(r, a.s, a.start) : null;
+  const a = state.reconAnim;
+  // the chart moves as one body; with a fitted polygon its (more precise) alignment is used
+  const map = r && a ? reconPose(fit || r, a.s, a.start) : null;
+  if (r && (state.reconShow || a)) {
     o = {
       boundaries: map ? r.boundaries.map((B) => B.map(map)) : r.aligned_boundaries,
       points: map ? r.points.map(map) : r.aligned_points,
       radii: r.radii, showPoints: state.reconPoints, showDisks: state.reconDisks,
     };
+  }
+  if (r && fit && (state.fitShow || a)) {
+    o = o || { boundaries: [], points: [], radii: [], showPoints: false, showDisks: false };
+    o.fit = map ? fit.polygon.map(map) : fit.aligned_polygon;
   }
   plane.setRecon(o);
   if (scene3d) scene3d.setRecon(o);
@@ -484,7 +492,7 @@ function startAlignAnimation() {
     const visible = corners.every(([x, y]) => x >= x0 && x <= x1 && y >= y1 && y <= y0);
     if (!visible) plane.fitTo(corners, 0.5);
   }
-  const { theta, f } = alignment(r);
+  const { theta, f } = alignment(state.fit || r);
   const dur = (f < 0 ? 3.2 : 2.4) * 1000;
   state.reconAnim = { t0: performance.now(), dur, s: 0, start, theta, f };
   $('btnAlign').disabled = true;
@@ -522,6 +530,7 @@ function drawInset() {
   let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
   const grow = (x, y) => { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); };
   r.boundaries.forEach((B) => B.forEach((p) => grow(p[0], p[1])));
+  if (state.fit && state.fitShow) state.fit.polygon.forEach((p) => grow(p[0], p[1]));
   r.points.forEach((p, i) => { grow(p[0] - r.radii[i], p[1] - r.radii[i]); grow(p[0] + r.radii[i], p[1] + r.radii[i]); });
   const pad = 16;
   const sc = Math.min((Wc - 2 * pad) / (xmax - xmin), (Hc - 2 * pad - 14) / (ymax - ymin));
@@ -550,6 +559,15 @@ function drawInset() {
     ctx.fillStyle = '#d97706';
     for (const p of r.points) { const q = S(p); ctx.beginPath(); ctx.arc(q[0], q[1], 2, 0, 2 * Math.PI); ctx.fill(); }
   }
+  if (state.fit && state.fitShow) {
+    const F = state.fit.polygon;
+    ctx.beginPath();
+    F.forEach((p, i) => { const q = S(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+    ctx.closePath();
+    ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    for (const p of F) { const q = S(p); ctx.beginPath(); ctx.arc(q[0], q[1], 2.6, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); }
+  }
   // scale bar: the chart is metric, so lengths are those of the original
   const { step } = niceStep(70 / sc);
   const len = step * sc;
@@ -576,6 +594,79 @@ function showReconInfo(r) {
     `Λ: ${Math.round(Math.sqrt(r.n_entries)).toLocaleString()}² stored entries · ` +
     `${r.time_data.toFixed(1)} s data + ${r.time_reconstruct.toFixed(1)} s reconstruction`;
   $('reconToggles').classList.remove('hidden');
+  $('fitBox').classList.remove('hidden');
+}
+
+// ------------------------------------------------------- best-fit polygon
+function clearFit() {
+  state.fit = null;
+  $('fitInfo').innerHTML = '';
+  $('fitToggles').classList.add('hidden');
+  $('fitBox').classList.add('hidden');
+}
+
+function fmtE(x) {
+  if (x === null || x === undefined || !isFinite(x)) return '–';
+  const e = x.toExponential(1).replace('e-', '·10⁻').replace('e+', '·10');
+  return e.replace(/10⁻(\d+)/, (m, d) => '10⁻' + d.split('').map((c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]).join(''));
+}
+
+function showFitInfo(f) {
+  const tried = Object.entries(f.trials).map(([v, t]) => `${v}${t.consistent ? ' ✓' : ' ✗'}`).join(', ');
+  const rel = (x) => (x < 0.01 ? fmtE(x) : fmt(x, 2));
+  const lam = state.recon ? ` (λ = ${fmt(state.recon.coupling, 5)})` : '';
+  const vtx = f.n_vertices === f.n_vertices_original
+    ? `; vertices within ${rel(f.vertex_error / f.diameter)}` : ` (the original has ${f.n_vertices_original} vertices)`;
+  $('fitInfo').innerHTML =
+    `<span class="swatch fit"></span>best-fit polygon, placed on the original by its best rigid motion<br>` +
+    `<b>${f.n_vertices} vertices</b> · ${f.vertices_fixed ? 'assumed' : `tried ${tried}`}<br>` +
+    `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, Λ_nnmm ${fmtE(f.vertex_mismatch)}; ` +
+    `model accuracy ${fmtE(f.accuracy_eigenvalues)}, ${fmtE(f.accuracy_vertex)}<br>` +
+    (f.consistent ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
+                  : `<span class="verdict-bad">✗ not consistent with ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon of at most 14 vertices'}: the assumption fails</span>`) + '<br>' +
+    `<b>λ̂ = ${f.coupling_fit.toFixed(4)}</b>${lam}<br>` +
+    `Hausdorff distance ${rel(f.hausdorff / f.diameter)} × diameter${vtx}<br>` +
+    `${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm · ${f.time.toFixed(1)} s`;
+  $('fitToggles').classList.remove('hidden');
+}
+
+$('btnFitPoly').onclick = async () => {
+  const r = state.recon;
+  if (!r || state.busy) return;
+  state.busy = true; refreshButtons();
+  $('btnFitPoly').disabled = true;
+  $('busy').classList.remove('hidden');
+  $('busyText').textContent = 'Fitting a polygon to the data…';
+  try {
+    const eng = await enginePromise;
+    $('busyNote').textContent = eng.kind === 'pyodide'
+      ? 'Running in your browser: this solves the drum many times and can take several minutes (much faster with python serve.py).'
+      : 'Each candidate polygon is solved many times; this takes up to a few minutes.';
+    await new Promise((res) => setTimeout(res, 30));
+    const v = $('fitVertices').value;
+    const res = await eng.fitPolygon({ recon_id: r.recon_id, n_vertices: v === 'auto' ? 'auto' : parseInt(v, 10) });
+    if (state.recon !== r) return;            // the drum changed meanwhile
+    state.fit = res;
+    state.reconAnim = null;
+    applyRecon();
+    showFitInfo(res);
+    $('fitInfo').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  } catch (err) {
+    app.toast(`Polygon fit failed: ${err.message}`, true);
+  } finally {
+    state.busy = false;
+    $('btnFitPoly').disabled = false;
+    $('busy').classList.add('hidden');
+    $('busyText').textContent = 'Meshing and solving…';
+    $('busyNote').textContent = '';
+    refreshButtons();
+  }
+};
+$('showFit').onchange = (e) => { state.fitShow = e.target.checked; applyRecon(); };
+for (let v = 3; v <= 14; v++) {
+  const o = document.createElement('option');
+  o.value = String(v); o.textContent = `${v} (assumed)`;
+  $('fitVertices').appendChild(o);
 }
 
 $('btnRecon').onclick = async () => {
@@ -594,6 +685,7 @@ $('btnRecon').onclick = async () => {
       solution_id: state.sol.solutionId, vertices: state.solveParams.vertices,
       target_nodes: state.solveParams.target, n_lambda: N, coupling: lambdaValue(),
     });
+    clearFit();
     state.recon = res;
     state.reconAnim = null;
     $('btnAlign').disabled = false;

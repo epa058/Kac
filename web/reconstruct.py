@@ -616,12 +616,13 @@ def _resample(P: np.ndarray, n: int):
     seg = np.hypot(*(np.roll(P, -1, axis=0) - P).T)
     s = np.r_[0, np.cumsum(seg)]
     u = np.linspace(0, s[-1], n, endpoint=False)
-    k = np.searchsorted(s, u, side="right") - 1
+    k = np.clip(np.searchsorted(s, u, side="right") - 1, 0, len(P) - 1)
     f = (u - s[k]) / np.maximum(seg[k], 1e-300)
     return P[k] + f[:, None] * (np.roll(P, -1, axis=0)[k] - P[k])
 
 
-def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, iters: int = 40):
+def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, iters: int = 40,
+             dense: int = 0):
     """Rigid motion (rotation, translation, optional reflection) carrying the
     reconstructed boundary onto the original polygon by iterative closest points,
     started from n_angles initial angles in both orientations (all starts are
@@ -629,6 +630,8 @@ def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, it
 
     Uses only the two shapes. Returns the aligned boundary and points and the
     distances between the curves (Hausdorff, mean), in the original's units.
+    dense > 0 refines the best start with that many points per curve, to convergence
+    (for curves that agree far better than the coarse sampling resolves).
     """
     P = np.asarray(original, dtype=float)
     Q = np.asarray(recon_boundary, dtype=float)
@@ -671,8 +674,27 @@ def align_to(original, recon_boundary, recon_points=None, n_angles: int = 24, it
         if best is None or score < best[0]:
             best = (score, k, d1, d2)
     _, k, d1, d2 = best
-    R = np.array([[np.cos(th[k]), -np.sin(th[k])], [np.sin(th[k]), np.cos(th[k])]]) @ np.diag([1.0, refl[k]])
-    tr = tr[k]
+    th_k, tr = float(th[k]), tr[k]
+    if dense:
+        Ad = (_resample(Q, dense) - cQ) * np.array([1.0, refl[k]])
+        ad = Ad - Ad.mean(0)
+        for _ in range(500):
+            c, s_ = math.cos(th_k), math.sin(th_k)
+            Y = Ad @ np.array([[c, s_], [-s_, c]]) + tr
+            tgt = _closest_on_polygon(Y, P)[0]
+            b = tgt - tgt.mean(0)
+            th_n = math.atan2((ad[:, 0] * b[:, 1] - ad[:, 1] * b[:, 0]).sum(), (ad * b).sum())
+            c, s_ = math.cos(th_n), math.sin(th_n)
+            tr_n = tgt.mean(0) - Ad.mean(0) @ np.array([[c, s_], [-s_, c]])
+            done = abs(th_n - th_k) < 1e-13 and np.abs(tr_n - tr).max() < 1e-13
+            th_k, tr = th_n, tr_n
+            if done:
+                break
+    R = np.array([[np.cos(th_k), -np.sin(th_k)], [np.sin(th_k), np.cos(th_k)]]) @ np.diag([1.0, refl[k]])
+    if dense:
+        Y = (Q - cQ) @ R.T + tr
+        d1 = _closest_on_polygon(_resample(Y, dense), P)[1]
+        d2 = _closest_on_polygon(_resample(P, dense), Y)[1]
     out = {
         "rotation": R,                    # x  ->  R (x - center) + translation
         "center": cQ,

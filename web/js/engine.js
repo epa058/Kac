@@ -15,6 +15,7 @@ class ServerEngine {
   }
   solve(payload) { return this._post('api/solve', payload); }
   reconstruct(payload) { return this._post('api/reconstruct', payload); }
+  fitPolygon(payload) { return this._post('api/fitpoly', payload); }
   async _post(url, payload) {
     const resp = await fetch(url, {
       method: 'POST',
@@ -77,6 +78,7 @@ class PyodideEngine {
   }
   solve(payload) { return this._request('solve', payload); }
   reconstruct(payload) { return this._request('reconstruct', payload); }
+  fitPolygon(payload) { return this._request('fitpoly', payload); }
   async _request(type, payload) {
     const ok = await this.ready;
     if (!ok) throw new Error(this.failed || 'the in-browser Python runtime did not load');

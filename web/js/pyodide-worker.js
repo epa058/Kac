@@ -1,8 +1,8 @@
-// Web Worker that runs ../solver.py and ../reconstruct.py in the browser with
+// Web Worker that runs ../solver.py, ../reconstruct.py and ../polyfit.py in the browser with
 // Pyodide (CPython compiled to WebAssembly, with numpy and scipy). Used when no
 // local Python server is available, e.g. on GitHub Pages.
 //
-// Messages in:  {type: 'solve' | 'reconstruct', id, payload}
+// Messages in:  {type: 'solve' | 'reconstruct' | 'fitpoly', id, payload}
 // Messages out: {type: 'status', text} | {type: 'ready', versions}
 //               {type: 'result', id, json} | {type: 'error', id, message}
 
@@ -34,7 +34,7 @@ async function init() {
                     '(offline, or blocked by a network filter or browser extension?)');
   }
   status('Loading the solver…');
-  for (const name of ['solver.py', 'reconstruct.py']) {
+  for (const name of ['solver.py', 'reconstruct.py', 'polyfit.py']) {
     const resp = await fetch(new URL(`../${name}`, self.location.href), { cache: 'no-cache' });
     if (!resp.ok) throw new Error(`could not fetch ${name} (HTTP ${resp.status})`);
     pyodide.FS.writeFile(`/home/pyodide/${name}`, await resp.text());
@@ -43,7 +43,7 @@ async function init() {
 import sys, json
 if '/home/pyodide' not in sys.path:
     sys.path.insert(0, '/home/pyodide')
-import numpy, scipy, solver, reconstruct
+import numpy, scipy, solver, reconstruct, polyfit
 json.dumps({'python': sys.version.split()[0], 'numpy': numpy.__version__, 'scipy': scipy.__version__})
 `);
   return JSON.parse(versions);
@@ -58,7 +58,7 @@ const ready = init().then(
   },
 );
 
-const ENTRY = { solve: 'solver.solve_json', reconstruct: 'solver.reconstruct_json' };
+const ENTRY = { solve: 'solver.solve_json', reconstruct: 'solver.reconstruct_json', fitpoly: 'solver.fitpoly_json' };
 
 self.onmessage = async (e) => {
   const msg = e.data;

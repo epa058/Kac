@@ -431,6 +431,15 @@ export class Plane2D {
     if (r.showPoints) {
       for (const p of r.points) this._dot(this.toScreen(p[0], p[1]), 2.6, '#d97706', null);
     }
+    if (r.fit) {                               // best-fit polygon: dotted teal, hollow vertices
+      ctx.beginPath();
+      r.fit.forEach((p, i) => { const q = this.toScreen(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+      ctx.closePath();
+      ctx.setLineDash([2, 4]); ctx.lineCap = 'round';
+      ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.setLineDash([]); ctx.lineCap = 'butt';
+      for (const p of r.fit) this._dot(this.toScreen(p[0], p[1]), 4.2, '#ffffff', '#0d9488');
+    }
     ctx.restore();
   }
 

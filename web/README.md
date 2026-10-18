@@ -153,6 +153,58 @@ and uses scipy's LAPACK instead of `numpy.linalg`. With the Newton finish of ste
 
 The browser runs on one core; native Python uses all of them.
 
+## Best-fit polygon (`polyfit.py`)
+
+After a reconstruction, **Fit a polygon** adds a second, separate result: the polygon that best
+fits the same data, drawn as a dotted teal outline with hollow vertices (on the original and in
+the inset). It *assumes* the drum is a polygon; the extra precision comes from that assumption,
+not from the data alone, and the fit tests it.
+
+- Candidate polygons are solved with the same finite-element model as `solver.py`, and their
+  vertices are adjusted until the candidate's eigenvalues match ω₁ … ω_N (Levenberg–Marquardt,
+  lowest eigenvalues first). The Jacobian is exact for the discrete problem and needs no extra
+  solves: dω_n = u_nᵀ(dK − ω_n dM)u_n, with the mesh carried along by the vertices (nodes on an
+  edge keep their fraction along it, the others move with mean value coordinates). This is the
+  scheme of Aasen, Bhamre and Kempf, "Shape from sound" (arXiv:1212.5297), with the vertex added.
+- The starting polygon is fitted to the reconstructed curve (Douglas–Peucker, then straight lines
+  through each edge's points, intersected), so the vertex Λ is what places the fit in the right
+  basin. The fitted polygon is then checked against the entries Λ_nnmm = λ∫u_n²u_m² (simple
+  eigenvalues, where they do not depend on the eigenbasis), which a different polygon with the
+  same eigenvalues would not reproduce; the coupling is fitted along the way.
+- **Number of vertices.** "From the data": each candidate count is fitted to the lowest 30
+  eigenvalues and checked against Λ_nnmm (n, m < 12). It is consistent with the data if both
+  mismatches are within twice the accuracy of the model, measured as the change of the same
+  quantities when the mesh is refined from n to 3n nodes; smaller mismatches carry no
+  information. The count is the smallest consistent one, searched from the count suggested by
+  the curve; vertices left at a straight angle are dropped. A count can also be fixed, as an
+  explicit assumption.
+- **Verdict.** The panel shows both mismatches next to the model accuracy and says whether the
+  drum is consistent with a polygon. A drum that is not a polygon is reported as such: an
+  ellipse, for instance, matches the eigenvalues as a 9-gon but misses Λ_nnmm by 2.6 % against
+  an accuracy of 0.8 %.
+- Only (ω, Λ_nnmm), the coupling estimate and the reconstructed curve are used; the original
+  polygon only for the comparison afterwards (the fitted polygon is placed on it by its own best
+  rigid motion, refined with 2000 points per curve).
+
+Accuracy (data from the app's own solver, N = 60–100; distances as fractions of the diameter):
+
+| drum | reconstruction (Hausdorff) | vertices found | fitted polygon: max vertex error | time (s) |
+|---|---|---|---|---|
+| 6-gon with a spike, N = 60 | 0.119 | 6 | 0.0001 | 23 |
+| same, N = 100 | 0.094 | 6 | 0.0000 | 56 |
+| L, N = 60 | 0.070 | 6 | 0.0008 | 48 |
+| triangle, N = 80 | 0.098 | 3 | 0.0000 | 25 |
+| kite, N = 80 | 0.151 | 5 | 0.0000 | 34 |
+| star (10 vertices), N = 80 | 0.099 | 10 | 0.0001 | 87 |
+| rectangle 2 × 1, N = 80 | 0.052 | 4 | 0.0005 | 39 |
+
+These numbers flatter the method: the data and the fit come from the same finite-element model at
+the same mesh density, so their discretisation errors largely cancel (an "inverse crime"). With
+data from a 24,000-node mesh, closer to the true drum, the 6-gon's vertices come out within 0.0023
+of the diameter with the usual 4000-node fit, and within 0.0005 with a 12,000-node fit: the
+attainable accuracy is how well the fitting model reproduces the true drum's data. Times are for
+native Python on two cores; in the browser expect several minutes.
+
 ## Numerics (`solver.py`)
 
 - Problem: −Δu = ω u in Ω, u = 0 on ∂Ω, with ∫_Ω u_m u_n dx = δ_mn (the sign of each u_n
@@ -183,6 +235,7 @@ r["eigenvalues"], r["modes"], r["nodes"], r["triangles"]
 index.html, style.css     page
 solver.py                 polygon checks, mesher, P1 FEM, eigensolvers, vertex tensor, JSON interface
 reconstruct.py            reconstruction from (omega, Lambda) only; comparison with the original
+polyfit.py                best-fit polygon to the same data (assumes a polygon; tests the assumption)
 serve.py                  optional local server (native Python), serves this folder
 js/main.js                UI state, mode list, animation loop
 js/engine.js              chooses the local server or the in-browser engine

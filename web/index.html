@@ -86,6 +86,7 @@
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li><b>φ⁴ interaction</b> evolves φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode; the bars show how energy spreads to other modes.</li>
         <li><b>Reconstruct the drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart.</li>
+        <li><b>Fit a polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the teal outline is the result.</li>
       </ul>
     </details>
   </aside>
@@ -116,6 +117,22 @@
         <label class="check"><input type="checkbox" id="showPoints" checked> Points</label>
         <label class="check"><input type="checkbox" id="showDisks"> Disks</label>
         <label class="check"><input type="checkbox" id="showInset" checked> Inset</label>
+      </div>
+      <div id="fitBox" class="hidden">
+        <div class="section-title fit-title">Best-fit polygon</div>
+        <div class="small muted fit-note">Assumes the drum is a polygon and fits its vertices to the same data.
+          The precision comes from that assumption; the fit tests it.</div>
+        <div class="row field">
+          <label for="fitVertices">Vertices</label>
+          <select id="fitVertices" title="Number of vertices: chosen from the data, or fixed as an explicit assumption">
+            <option value="auto" selected>from the data</option>
+          </select>
+        </div>
+        <button id="btnFitPoly" class="wide">Fit a polygon</button>
+        <div id="fitInfo" class="small muted recon-info"></div>
+        <div id="fitToggles" class="row hidden">
+          <label class="check"><input type="checkbox" id="showFit" checked> Show the fitted polygon</label>
+        </div>
       </div>
     </div>
   </aside>
