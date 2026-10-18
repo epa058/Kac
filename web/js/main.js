@@ -623,7 +623,9 @@ function showFitInfo(f) {
     `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, Λ_nnmm ${fmtE(f.vertex_mismatch)}; ` +
     `model accuracy ${fmtE(f.accuracy_eigenvalues)}, ${fmtE(f.accuracy_vertex)}<br>` +
     (f.consistent ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
-                  : `<span class="verdict-bad">✗ not consistent with ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon of at most 14 vertices'}: the assumption fails</span>`) + '<br>' +
+                  : `<span class="verdict-bad">✗ ${f.vertices_fixed ? `no ${f.n_vertices}-gon fits the data`
+                      : `no polygon fitting the data was found (tried ${Object.keys(f.trials).join(', ')} vertices)`}</span>` +
+                    `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`) + '<br>' +
     `<b>λ̂ = ${f.coupling_fit.toFixed(4)}</b>${lam}<br>` +
     `Hausdorff distance ${rel(f.hausdorff / f.diameter)} × diameter${vtx}<br>` +
     `${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm · ${f.time.toFixed(1)} s`;
@@ -647,6 +649,8 @@ $('btnFitPoly').onclick = async () => {
     const res = await eng.fitPolygon({ recon_id: r.recon_id, n_vertices: v === 'auto' ? 'auto' : parseInt(v, 10) });
     if (state.recon !== r) return;            // the drum changed meanwhile
     state.fit = res;
+    state.fitShow = res.consistent;            // a polygon that does not fit is not drawn unless asked for
+    $('showFit').checked = res.consistent;
     state.reconAnim = null;
     applyRecon();
     showFitInfo(res);

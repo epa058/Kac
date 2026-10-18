@@ -178,10 +178,13 @@ not from the data alone, and the fit tests it.
   information. The count is the smallest consistent one, searched from the count suggested by
   the curve; vertices left at a straight angle are dropped. A count can also be fixed, as an
   explicit assumption.
-- **Verdict.** The panel shows both mismatches next to the model accuracy and says whether the
-  drum is consistent with a polygon. A drum that is not a polygon is reported as such: an
-  ellipse, for instance, matches the eigenvalues as a 9-gon but misses Λ_nnmm by 2.6 % against
-  an accuracy of 0.8 %.
+- **Verdict.** The panel shows both mismatches next to the model accuracy and says whether a
+  polygon consistent with the data was found. A drum that is not a polygon is reported as such:
+  an ellipse, for instance, matches the eigenvalues as a 9-gon but misses Λ_nnmm by 2.6 % against
+  an accuracy of 0.8 %. The fit is local, so "not found" can also mean that the reconstruction
+  was too coarse to start it: a pentagon with two thin wedges and a notch is found at N = 60 and
+  80 (vertices within 6·10⁻⁵ of the diameter) but not at N = 40, where the reconstruction misses
+  the wedges. The search gives up after three vertex counts without improvement.
 - Only (ω, Λ_nnmm), the coupling estimate and the reconstructed curve are used; the original
   polygon only for the comparison afterwards (the fitted polygon is placed on it by its own best
   rigid motion, refined with 2000 points per curve).
@@ -203,7 +206,7 @@ the same mesh density, so their discretisation errors largely cancel (an "invers
 data from a 24,000-node mesh, closer to the true drum, the 6-gon's vertices come out within 0.0023
 of the diameter with the usual 4000-node fit, and within 0.0005 with a 12,000-node fit: the
 attainable accuracy is how well the fitting model reproduces the true drum's data. Times are for
-native Python on two cores; in the browser expect several minutes.
+native Python on two cores; in the browser expect a few minutes (about 100 s for a pentagon at N = 60).
 
 ## Numerics (`solver.py`)
 

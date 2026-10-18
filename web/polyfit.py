@@ -120,6 +120,7 @@ def eigenvalue_jacobian(mesh: DeformedMesh, p: np.ndarray, w: np.ndarray, U: np.
     A = 0.5 * (b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0])
     Mloc = (np.ones((3, 3)) + np.eye(3)) / 12.0
     n_nodes = len(p)
+    idx = tri.ravel().astype(np.intp)          # bincount needs the platform index type (int32 in Pyodide)
     J = np.zeros((len(w), 2 * mesh.V))
     for n in range(len(w)):
         u = U[n][tri]                                         # (T, 3)
@@ -133,8 +134,8 @@ def eigenvalue_jacobian(mesh: DeformedMesh, p: np.ndarray, w: np.ndarray, U: np.
         coef = (-G2 / (4 * A ** 2) - w[n] * q)[:, None]
         dFx = (Gy[:, None] * (um2 - um1)) / (2 * A[:, None]) + coef * dA_x
         dFy = (Gx[:, None] * (um1 - um2)) / (2 * A[:, None]) + coef * dA_y
-        gx = np.bincount(tri.ravel(), dFx.ravel(), minlength=n_nodes)
-        gy = np.bincount(tri.ravel(), dFy.ravel(), minlength=n_nodes)
+        gx = np.bincount(idx, dFx.ravel(), minlength=n_nodes)
+        gy = np.bincount(idx, dFy.ravel(), minlength=n_nodes)
         J[n, 0::2] = gx @ mesh.Phi
         J[n, 1::2] = gy @ mesh.Phi
     return J
@@ -230,38 +231,57 @@ def _usable(P: np.ndarray) -> bool:
 
 
 def fit_vertices(omega: np.ndarray, P0: np.ndarray, target_nodes: int,
-                 stages=(10, 20, 40, 60), iters: int = 15, log=None):
+                 stages=(10, 20, 40, 60), iters: int = 15, max_step: float = 0.05, log=None):
     """Levenberg-Marquardt on the vertices so that the candidate's lowest eigenvalues match
-    omega (relative residuals), using the lowest `stage` eigenvalues in turn. Returns
-    (P, residual vector of the last stage)."""
+    omega (relative residuals), using the lowest k eigenvalues in turn for each stage k.
+
+    A stage may be given as (k, alpha): the residual then also contains
+    sqrt(alpha) (P - P0) / diam, which keeps an early, under-determined stage near the
+    starting polygon until the data require otherwise. Steps are limited to max_step
+    times the diameter, so the polygon deforms continuously. Returns (P, eigenvalue
+    residuals of the last stage)."""
     P = np.asarray(P0, dtype=float).copy()
+    anchor = P.ravel().copy()
     mesh = DeformedMesh(P, target_nodes)
     diam = float(np.ptp(P, axis=0).max())
     res = None
-    for k in stages:
+    for stage in stages:
+        k, alpha = stage if isinstance(stage, tuple) else (stage, 0.0)
         k = min(k, len(omega))
         target = omega[:k]
+        sa = math.sqrt(alpha) / diam
+
+        def full(res_w, P):
+            return np.r_[res_w, sa * (P.ravel() - anchor)] if alpha > 0 else res_w
+
         w, U, p = solve(mesh, P, k)
         res = w / target - 1.0
+        r = full(res, P)
         mu = 1e-3
         for it in range(iters):
             J = eigenvalue_jacobian(mesh, p, w, U) / target[:, None]
-            g = J.T @ res
+            if alpha > 0:
+                J = np.vstack([J, sa * np.eye(J.shape[1])])
+            g = J.T @ r
             H = J.T @ J
             accepted = False
             while mu < 1e8:
                 dx = -np.linalg.solve(H + mu * np.diag(np.diag(H) + 1e-14 * np.trace(H)), g)
+                if np.abs(dx).max() > max_step * diam:
+                    mu *= 4
+                    continue
                 Pn = P + dx.reshape(-1, 2)
                 try:
                     if not _usable(Pn):
                         raise ValueError("not simple")
                     wn, Un, pn = solve(mesh, Pn, k)
-                    rn = wn / target - 1.0
+                    rn_w = wn / target - 1.0
                 except (ValueError, RuntimeError, np.linalg.LinAlgError):
                     mu *= 4
                     continue
-                if rn @ rn < res @ res:
-                    P, w, U, p, res = Pn, wn, Un, pn, rn
+                rn = full(rn_w, Pn)
+                if rn @ rn < r @ r:
+                    P, w, U, p, res, r = Pn, wn, Un, pn, rn_w, rn
                     mu = max(mu / 3, 1e-10)
                     accepted = True
                     break
@@ -269,10 +289,11 @@ def fit_vertices(omega: np.ndarray, P0: np.ndarray, target_nodes: int,
             if not accepted:
                 break
             step = float(np.abs(dx).max()) / diam
-            if step > 0.03:                     # large deformation: mesh the current polygon afresh
+            if step > 0.03 or it % 5 == 4:      # keep the mesh close to the current polygon
                 mesh = DeformedMesh(P, target_nodes)
                 w, U, p = solve(mesh, P, k)
                 res = w / target - 1.0
+                r = full(res, P)
             if step < 1e-9:
                 break
         if log:
@@ -343,8 +364,8 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
     consistent with the data if both mismatches are within twice the accuracy of the
     finite-element model (their change under mesh refinement), below which mismatches
     carry no information. V is the smallest consistent count, searched from the count
-    suggested by a geometric fit to the curve; vertices left at a straight angle are
-    dropped. If no count up to v_max is consistent, the best one is returned with
+    suggested by a geometric fit to the curve (upwards, giving up after three counts
+    without a twofold improvement); vertices left at a straight angle are dropped. If no count up to v_max is consistent, the best one is returned with
     "consistent": False: the data do not support the polygon assumption.
     """
     say = progress or (lambda s: None)
@@ -356,6 +377,7 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
     simple = simple_indices(omega)
     curve = np.asarray(curve, dtype=float)
     trials = {}
+    failures = {}
 
     # starting count: fewest vertices whose polygon follows the curve to 1/10 wavelength
     res_len = 2 * math.pi / math.sqrt(omega[-1])
@@ -389,8 +411,10 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
             r_w = float(np.sqrt(np.mean(res ** 2)))
             _, r_l = vertex_check(DeformedMesh(P, target_nodes), P, Lnn, n_s, simple)
         except Exception as e:                   # a failed candidate counts as inconsistent
-            say(f"  {V} vertices: fit failed ({type(e).__name__})")
-            trials[V] = (math.inf, math.inf, math.inf, None)
+            failures[V] = f"{type(e).__name__}: {e}"
+            say(f"  {V} vertices: fit failed ({failures[V]})")
+            if V not in trials:
+                trials[V] = (math.inf, math.inf, math.inf, None)
             return trials[V]
         sc = score(r_w, r_l)
         if V not in trials or sc < trials[V][0]:
@@ -405,11 +429,16 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
     else:
         say(f"searching the number of vertices from {V0}")
         V = V0
-        if screen(V)[0] > 1:
-            while V + 1 <= v_max:
-                V += 1
-                if screen(V)[0] <= 1:
-                    break
+        best, since = screen(V)[0], 0
+        # upwards until a count is consistent; give up after three counts without a
+        # twofold improvement (the start is then too far from any polygon that fits)
+        while best > 1 and V + 1 <= v_max and since < 3:
+            V += 1
+            sc = screen(V)[0]
+            if sc < 0.5 * best:
+                best, since = sc, 0
+            else:
+                best, since = min(best, sc), since + 1
         while V - 1 >= v_min and screen(V - 1)[0] <= 1:
             V -= 1
         ok = [v for v, t in trials.items() if t[0] <= 1]
@@ -428,7 +457,8 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
 
     P = trials[V][3]
     if P is None:
-        raise RuntimeError("the polygon fit failed for every vertex count tried")
+        why = "; ".join(f"{v}: {m}" for v, m in sorted(failures.items()))
+        raise RuntimeError(f"the polygon fit failed for every vertex count tried ({why})")
     say(f"fitting {V} vertices to {n_fit} eigenvalues")
     stages = tuple(k for k in (20, 40, 60, 80, 100, 120, 150) if k < n_fit) + (n_fit,)
     P, res = fit_vertices(omega, P, target_nodes, stages=stages, iters=15)
