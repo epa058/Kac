@@ -103,6 +103,7 @@ label.slider span { min-width: 34px; font-variant-numeric: tabular-nums; color: 
 #fitBox .row.field select { flex: 1; }
 .verdict-ok { color: #0f766e; font-weight: 600; }
 .verdict-bad { color: #b91c1c; font-weight: 600; }
+.warn { color: #b91c1c; }
 .phi4-panel { margin-top: 6px; }
 .phi4-panel .small { line-height: 1.45; }
 .bars-wrap { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; }

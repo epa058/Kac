@@ -88,14 +88,22 @@ N(N+1)/2 × N(N+1)/2 "pair matrix". The steps follow the notes:
    ratio gives |x − y|² ≈ −4(t + τ) log(p_t(x,y)/√(p_t(x,x) p_t(y,y))) for neighbouring
    points, with the smoothing time τ of the states read off from the data.
 4. **Embedding**: the points are placed in the plane by least squares on the local distances
-   (over-determined trilateration, initialised by Isomap); the result is fixed up to a rigid
-   motion.
+   (stress majorisation), started from two charts: the local neighbourhoods embedded
+   separately and glued over their overlaps by eigenvector synchronisation of their
+   reflections and rotations, and Isomap; the fit with the smaller misfit is kept. Isomap
+   alone fails on strongly non-convex drums even with exact distances. The result is fixed
+   up to a rigid motion. A parametric bootstrap (the local distances perturbed by their
+   typical error, about 5 %, and re-embedded five times) gives each point's uncertainty;
+   points that move by more than half a wavelength are drawn with red rings, and if a tenth
+   of the points or more do, the panel warns that the data do not determine the shape at
+   this resolution.
 5. **Boundary**: each point's distance to the boundary is fitted from its heat diagonal
    at short times (the finite-time form of van den Berg's
    dist² = −lim t log(1 − 4πt p_t(x,x))), with the smoothing time of the states calibrated
    once on the deepest points; where a corner or a narrow part puts two walls within reach,
    a direct formula replaces the one-wall fit. The boundary is drawn as the envelope of the
-   inscribed disks (disks less than one grid cell apart are drawn joined).
+   inscribed disks; clusters of disks less than a tenth of a wavelength apart are joined by a
+   bridge, a rule that does not depend on how the chart is placed on the drawing grid.
 
 The result is shown in two ways:
 
@@ -115,22 +123,31 @@ wavelength 2π/√ω_N):
 
 | shape | N | λ̂ | Hausdorff | mean distance | area ratio | resolution | time (s) |
 |---|---|---|---|---|---|---|---|
-| L | 60 | 2.4973 | 0.070 | 0.015 | 0.97 | 0.130 | 2.9 |
-| L | 80 | 2.4984 | 0.061 | 0.012 | 0.97 | 0.113 | 5.2 |
-| L | 100 | 2.4906 | 0.049 | 0.010 | 0.98 | 0.101 | 9.7 |
-| rectangle 2 × 1 | 80 | 2.4927 | 0.052 | 0.011 | 0.99 | 0.117 | 4.1 |
-| triangle | 80 | 2.4924 | 0.098 | 0.014 | 0.95 | 0.109 | 4.6 |
-| kite | 80 | 2.4980 | 0.151 | 0.018 | 0.91 | 0.094 | 4.7 |
-| star | 80 | 2.4901 | 0.099 | 0.024 | 0.87 | 0.115 | 4.7 |
-| 6-gon with a spike (area 29) | 60 | 2.4893 | 0.119 | 0.019 | 0.93 | 0.134 | 2.2 |
-| same | 100 | 2.4965 | 0.094 | 0.013 | 0.96 | 0.106 | 9.6 |
+| L | 60 | 2.4973 | 0.070 | 0.015 | 0.97 | 0.130 | 1.7 |
+| L | 80 | 2.4984 | 0.061 | 0.012 | 0.97 | 0.113 | 3.7 |
+| L | 100 | 2.4906 | 0.049 | 0.010 | 0.98 | 0.101 | 6.3 |
+| rectangle 2 × 1 | 80 | 2.4927 | 0.052 | 0.011 | 0.99 | 0.117 | 3.7 |
+| triangle | 80 | 2.4924 | 0.098 | 0.014 | 0.95 | 0.109 | 3.4 |
+| kite | 80 | 2.4980 | 0.094 | 0.015 | 0.92 | 0.094 | 3.4 |
+| star | 80 | 2.4901 | 0.099 | 0.024 | 0.87 | 0.115 | 3.0 |
+| 6-gon with a spike (area 29) | 60 | 2.4893 | 0.124 | 0.019 | 0.93 | 0.134 | 1.7 |
+| same | 100 | 2.4965 | 0.099 | 0.013 | 0.95 | 0.106 | 6.4 |
 
 The error is set by the resolution: edges are found to within about one per cent of the
 diameter, while corners are rounded at the scale of the wavelength (the Hausdorff distance
 is attained at the sharpest corner or spike) and features narrower than it are lost; a large
 drum needs more modes for the same detail, since the wavelength grows with its size; parts joined
 only by such a neck are reported as separate pieces. It decreases as N grows. Times are for
-native Python on two cores; memory grows like N⁴/4 (N = 100 stores 25 million entries).
+the reconstruction alone (not for building Λ), native Python on two cores; memory grows like
+N⁴/4 (N = 100 stores 25 million entries).
+
+**Thin parts are a limit.** A drum made of strips about one to one and a half wavelengths
+wide (for example a "Z" of two long wedges on a narrow body) is not reconstructed: the
+states form strips two rows wide, the bending of such a strip is fixed only by the distances
+across it, and their errors (5 to 10 %) accumulate along it, so configurations with the
+strips bent or folded fit the distances as well as the true one. In tests, 2 % errors
+would be needed. The bootstrap above detects this and the panel says so; more modes help
+only once the strips are several points wide.
 
 ### Speed
 

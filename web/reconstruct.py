@@ -19,7 +19,8 @@ The steps follow the reconstruction in the notes (handoff section 5):
 3. The heat kernel of two characters, k_t(xi, eta)^2 = sum_kl e^{-t(omega_k+omega_l)} xi_kl eta_kl,
    equals p_t(x, y)^2 and gives local distances, |x - y|^2 ~ -4t log(normalised p_t).
 4. A planar embedding of the points from the local distances (over-determined
-   trilateration, solved by least squares).
+   trilateration, solved by least squares from glued local pieces or Isomap), and a
+   bootstrap estimate of how well the distances determine each point.
 5. The distance from each point to the boundary from the heat diagonal
    (van den Berg), and the boundary as the envelope of the inscribed disks.
 
@@ -291,13 +292,113 @@ def _smacof(D: np.ndarray, W: np.ndarray, X: np.ndarray, iters: int = 400, tol: 
     return X, stress
 
 
+def _cmds(Dsub: np.ndarray) -> np.ndarray:
+    """Classical scaling of a small distance matrix to the plane."""
+    m = len(Dsub)
+    J = np.eye(m) - 1.0 / m
+    ev, E = np.linalg.eigh(-0.5 * J @ (Dsub ** 2) @ J)
+    return E[:, -2:] * np.sqrt(np.maximum(ev[-2:], 0.0))
+
+
+def glue_patches(D: np.ndarray, A: np.ndarray) -> np.ndarray:
+    """Initial chart from flat pieces glued over their overlaps (the notes' Prop. 6.5).
+
+    Each point's neighbourhood (its local edges) is embedded by classical scaling;
+    on such a small piece the distances are Euclidean. Two pieces that share at least
+    three points not on a line are related by an orthogonal map, found by Procrustes on
+    the shared points. All pieces are oriented at once: their reflections by the sign
+    of the leading eigenvector of the matrix of determinants, then their rotations by
+    the phase of the leading eigenvector of the Hermitian matrix of relative angles
+    (eigenvector synchronisation, as in Cucuringu, Lipman and Singer, ACM TOSN 8 (2012) 19).
+    The points and the pieces' translations then follow by linear least squares.
+    Unlike Isomap, nothing here assumes that path lengths in the neighbour graph are
+    Euclidean distances, which fails for strongly non-convex drums.
+    """
+    n = len(A)
+    nb = [np.r_[i, np.flatnonzero(A[i] > 0)] for i in range(n)]
+    Y = [(_cmds(D[np.ix_(ix, ix)]) if len(ix) >= 3 else None) for ix in nb]
+    where = [dict(zip(ix.tolist(), range(len(ix)))) for ix in nb]
+    pairs = []
+    for i, j in zip(*np.nonzero(np.triu(A > 0, 1))):
+        if Y[i] is None or Y[j] is None:
+            continue
+        com = np.intersect1d(nb[i], nb[j])
+        if len(com) < 3:
+            continue
+        Yi = Y[i][[where[i][k] for k in com]]
+        Yj = Y[j][[where[j][k] for k in com]]
+        U, S, Vt = np.linalg.svd((Yj - Yj.mean(0)).T @ (Yi - Yi.mean(0)))
+        if S[1] < 1e-3 * max(S[0], 1e-300):           # shared points on a line: mirror undetermined
+            continue
+        pairs.append((i, j, U @ Vt, float(len(com))))  # Yj M ~ Yi, i.e. M = O_j O_i^T
+    O = [np.eye(2)] * n
+    if pairs:
+        Z = np.zeros((n, n))
+        for i, j, M, w in pairs:
+            Z[i, j] = Z[j, i] = w * np.sign(np.linalg.det(M))
+        z = np.sign(np.linalg.eigh(Z)[1][:, -1])
+        z[z == 0] = 1.0
+        H = np.zeros((n, n), dtype=complex)
+        for i, j, M, w in pairs:
+            Mr = np.diag([1.0, z[j]]) @ M @ np.diag([1.0, z[i]])
+            H[i, j] = w * np.exp(1j * math.atan2(Mr[0, 1], Mr[0, 0]))
+            H[j, i] = np.conj(H[i, j])
+        phi = -np.angle(np.linalg.eigh(H)[1][:, -1])
+        O = [np.diag([1.0, z[i]]) @ np.array([[math.cos(f), math.sin(f)], [-math.sin(f), math.cos(f)]])
+             for i, f in enumerate(phi)]
+    used = [i for i in range(n) if Y[i] is not None]
+    rows = sum(len(nb[i]) for i in used)
+    M = np.zeros((rows + 1, n + len(used)))
+    B = np.zeros((rows + 1, 2))
+    r = 0
+    for c, i in enumerate(used):
+        G = Y[i] @ O[i]
+        for a, k in enumerate(nb[i]):
+            M[r, k] = 1.0
+            M[r, n + c] = -1.0
+            B[r] = G[a]
+            r += 1
+    M[rows, 0] = 1.0                                   # fix the translation
+    return np.linalg.lstsq(M, B, rcond=None)[0][:n]
+
+
+def _isomap(Ac: np.ndarray) -> np.ndarray:
+    """Classical scaling of graph-geodesic distances, eigenvector signs fixed."""
+    Dg = shortest_path(csr_matrix(Ac), directed=False)
+    m = len(Ac)
+    J = np.eye(m) - 1.0 / m
+    ev, E = sla.eigh(-0.5 * mm(mm(J, Dg ** 2), J))
+    E2 = E[:, -2:] * np.sign(E[np.abs(E[:, -2:]).argmax(0), [-2, -1]])
+    return E2 * np.sqrt(np.maximum(ev[-2:], 0.0))
+
+
+def _rigid_align(Y: np.ndarray, X: np.ndarray) -> np.ndarray:
+    """Y moved onto X by the least-squares rigid motion, reflection allowed."""
+    Yc, Xc = Y - Y.mean(0), X - X.mean(0)
+    best = None
+    for f in (1.0, -1.0):
+        Yr = Yc * [1.0, f]
+        U, _, Vt = np.linalg.svd(Yr.T @ Xc)
+        R = U @ Vt
+        if np.linalg.det(R) < 0:
+            U[:, -1] *= -1
+            R = U @ Vt
+        Z = Yr @ R + X.mean(0)
+        e = float(np.sum((Z - X) ** 2))
+        if best is None or e < best[0]:
+            best = (e, Z)
+    return best[1]
+
+
 def embed_points(D: np.ndarray, radius: float):
     """Points in R^2 whose distances match D on the pairs with D < radius.
 
-    Initialisation by classical scaling of graph-geodesic distances (Isomap),
-    then least squares on the local pairs only. The result is determined up to
-    a rigid motion of the plane. Returns (X, radius used, rms misfit, number of
-    local pairs, number of connected pieces).
+    Two initial charts are tried, glued flat pieces (glue_patches) and Isomap; each is
+    refined by least squares on the local pairs (SMACOF), and the one with the smaller
+    stress is kept (Isomap on ties). The result is determined up to a rigid motion of
+    the plane. Returns (X, radius used, rms misfit, number of local pairs, number of
+    connected pieces, extra), extra = {"A": local distances, "labels": piece of each
+    point, "init": chart kept for each piece}.
     """
     n = len(D)
     r0 = radius
@@ -312,6 +413,7 @@ def embed_points(D: np.ndarray, radius: float):
     X = np.zeros((n, 2))
     stress_tot, nloc = 0.0, 0
     xoff = 0.0
+    inits = []
     for c in range(ncomp):
         idx = np.flatnonzero(labels == c)
         if len(idx) < 3:
@@ -319,23 +421,67 @@ def embed_points(D: np.ndarray, radius: float):
             xoff += radius
             continue
         Ac = A[np.ix_(idx, idx)]
-        Dg = shortest_path(csr_matrix(Ac), directed=False)
-        m = len(idx)
-        J = np.eye(m) - 1.0 / m
-        Bc = -0.5 * mm(mm(J, Dg ** 2), J)
-        ev, E = sla.eigh(Bc)
-        E2 = E[:, -2:] * np.sign(E[np.abs(E[:, -2:]).argmax(0), [-2, -1]])  # fix the signs
-        X0 = E2 * np.sqrt(np.maximum(ev[-2:], 0.0))
         W = (Ac > 0).astype(float)
-        Xc, stress = _smacof(Ac, W, X0)
-        Xc -= Xc.min(0)
+        Xi, si = _smacof(Ac, W, _isomap(Ac))
+        try:
+            Xg, sg = _smacof(Ac, W, glue_patches(D[np.ix_(idx, idx)], Ac))
+        except (np.linalg.LinAlgError, ValueError):
+            Xg, sg = None, math.inf
+        if sg < 0.99 * si:
+            Xc, stress = Xg, sg
+            inits.append("glued pieces")
+        else:
+            Xc, stress = Xi, si
+            inits.append("isomap")
+        Xc = Xc - Xc.min(0)
         Xc[:, 0] += xoff
         xoff = Xc[:, 0].max() + 2 * radius
         X[idx] = Xc
         stress_tot += stress
         nloc += int(W.sum() / 2)
-    rms = math.sqrt(2 * stress_tot / max(nloc, 1))
-    return X - X.mean(0), radius, rms, nloc, ncomp
+    rms = math.sqrt(stress_tot / max(nloc, 1))        # stress already sums over unordered pairs
+    return X - X.mean(0), radius, rms, nloc, ncomp, {"A": A, "labels": labels, "init": inits}
+
+
+def embedding_uncertainty(D: np.ndarray, A: np.ndarray, X: np.ndarray, labels: np.ndarray,
+                          n_boot: int = 5, sigma_min: float = 0.05, seed: int = 0) -> np.ndarray:
+    """How well the local distances determine each point (parametric bootstrap).
+
+    The local distances are perturbed by independent relative errors of size sigma,
+    the larger of their rms misfit after embedding and sigma_min (the measured
+    accuracy of the distances is about 5 %), and re-embedded from glued pieces;
+    the rms displacement of each point after the best rigid motion is returned.
+    Thin parts of a drum (strips about two points wide) bend under such errors, and
+    a configuration can then fit the distances as well as the true one: large
+    values flag parts whose shape the data do not determine at this resolution.
+    """
+    n = len(D)
+    out = np.zeros(n)
+    rng = np.random.default_rng(seed)
+    for c in np.unique(labels):
+        idx = np.flatnonzero(labels == c)
+        if len(idx) < 4:
+            continue
+        Dc, Ac, Xc = D[np.ix_(idx, idx)], A[np.ix_(idx, idx)], X[idx]
+        iu = np.triu_indices(len(idx), 1)
+        m = Ac[iu] > 0
+        dX = np.hypot(*(Xc[iu[0][m]] - Xc[iu[1][m]]).T)
+        sig = max(float(np.sqrt(np.mean(((dX - Ac[iu][m]) / Ac[iu][m]) ** 2))), sigma_min)
+        W = (Ac > 0).astype(float)
+        disp = []
+        for _ in range(n_boot):
+            E = np.zeros_like(Dc)
+            E[iu] = rng.standard_normal(len(iu[0]))
+            Db = np.maximum(Dc * (1.0 + sig * (E + E.T)), 0.0)
+            Ab = np.where(Ac > 0, Db, 0.0)
+            try:
+                Xb, _ = _smacof(Ab, W, glue_patches(Db, Ab))
+            except (np.linalg.LinAlgError, ValueError):
+                continue
+            disp.append(np.hypot(*(_rigid_align(Xb, Xc) - Xc).T))
+        if disp:
+            out[idx] = np.sqrt(np.mean(np.square(disp), axis=0))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -447,15 +593,18 @@ def _marching_squares(F: np.ndarray):
     return loops
 
 
-def disk_union_boundary(X: np.ndarray, rad: np.ndarray, res: int = 320):
+def disk_union_boundary(X: np.ndarray, rad: np.ndarray, res: int = 320, join_gap: float | None = None):
     """Outer boundary curves of the union of the disks B(X_r, rad_r), as closed
     polygons, largest first (more than one only if the union is disconnected).
 
-    The curves are the zero set of max_r (rad_r - |x - X_r|) on a grid. Whether two
-    disks that overlap, or miss each other, by less than a grid cell come out joined
-    would depend on how the grid happens to fall, so such disks are counted as
-    connected: if the grid shows more pieces than the graph "gap < one cell" has,
-    the level is lowered by half a cell, which joins them."""
+    The curves are the zero set of max_r (rad_r - |x - X_r|) on a grid. Two disks that
+    miss each other by less than join_gap (or overlap by less than a grid cell) are
+    joined, where this connects otherwise separate clusters of disks, by a bridge: the
+    capsule of the smaller radius around the segment between the closest pair of
+    centres. Such gaps are within the error of the radii. The decision uses the disks
+    themselves, not the grid, so it does not depend on how the chart is placed.
+    Without join_gap, the older rule is used: if the grid shows more pieces than the
+    graph "gap < one cell" has, the level is lowered by half a cell."""
     lo = (X - rad[:, None]).min(0)
     hi = (X + rad[:, None]).max(0)
     pad = 0.04 * (hi - lo).max()
@@ -470,10 +619,44 @@ def disk_union_boundary(X: np.ndarray, rad: np.ndarray, res: int = 320):
     for (x, y), r in zip(X, rad):
         np.maximum(F, r - np.hypot(GX - x, GY - y), out=F)
     E = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
-    pieces = connected_components(csr_matrix(E < rad[:, None] + rad[None, :] + hstep), directed=False)[0]
-    loops = _outer_loops(F, lo, hstep)
-    if len(loops) > pieces:
-        loops = _outer_loops(F + 0.5 * hstep, lo, hstep)
+    gap = E - rad[:, None] - rad[None, :]
+    if join_gap is not None:
+        tol = max(float(join_gap), hstep)
+        # clusters of disks that overlap by more than a grid cell; join clusters through
+        # their closest pair while it is within tol (Kruskal), one bridge per junction
+        _, comp = connected_components(csr_matrix(gap < -hstep), directed=False)
+        parent = list(range(comp.max() + 1))
+
+        def root(k):
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]
+                k = parent[k]
+            return k
+
+        cand = np.argwhere(np.triu(gap < tol, 1) & (comp[:, None] != comp[None, :]))
+        bridges = []
+        for i, j in cand[np.argsort(gap[cand[:, 0], cand[:, 1]])]:
+            ri, rj = root(comp[i]), root(comp[j])
+            if ri != rj:
+                parent[ri] = rj
+                bridges.append((i, j))
+        for i, j in bridges:
+            a, b = X[i], X[j]
+            rho = float(min(rad[i], rad[j]))
+            x0, y0 = np.minimum(a, b) - rho
+            x1, y1 = np.maximum(a, b) + rho
+            ci = slice(max(int((x0 - lo[0]) / hstep), 0), min(int((x1 - lo[0]) / hstep) + 2, nx))
+            ri = slice(max(int((y0 - lo[1]) / hstep), 0), min(int((y1 - lo[1]) / hstep) + 2, ny))
+            px, py = GX[ri, ci] - a[0], GY[ri, ci] - a[1]
+            d = b - a
+            s_ = np.clip((px * d[0] + py * d[1]) / max(float(d @ d), 1e-300), 0.0, 1.0)
+            np.maximum(F[ri, ci], rho - np.hypot(px - s_ * d[0], py - s_ * d[1]), out=F[ri, ci])
+        loops = _outer_loops(F, lo, hstep)
+    else:
+        pieces = connected_components(csr_matrix(gap < hstep), directed=False)[0]
+        loops = _outer_loops(F, lo, hstep)
+        if len(loops) > pieces:
+            loops = _outer_loops(F + 0.5 * hstep, lo, hstep)
     loops = [ap for ap in loops if ap[0] >= 0.02 * loops[0][0]] if loops else loops
     return [P for _, P in loops]
 
@@ -519,13 +702,14 @@ def _poly_area_perimeter(P: np.ndarray):
 
 def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
                 t_dist: float = 8.0, t_fit=(2.0, 4.0, 8.0, 16.0), lipschitz: bool = False,
-                overwrite: bool = False, progress=None) -> dict:
+                uncertainty: bool = True, overwrite: bool = False, progress=None) -> dict:
     """Reconstruct the drum from (omega, Lambda).
 
     omega : (N,) eigenvalues, nondecreasing.
     Lam   : pair matrix (P, P), P = N(N+1)/2 (see pair_index), or full tensor (N,N,N,N).
     Times are given in units of 1/omega_N. overwrite=True lets the function scale
-    the pair matrix in place instead of copying it.
+    the pair matrix in place instead of copying it. uncertainty=False skips the
+    bootstrap estimate of the position uncertainty.
     """
     t0 = time.perf_counter()
     say = progress or (lambda msg: None)
@@ -557,8 +741,19 @@ def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
     td = t_dist / omega[-1]
     D, tau = local_distances(V, omega, td)
     tau_med = float(np.median(tau))
-    X, radius, stress_rms, nloc, ncomp = embed_points(D, 2.5 * math.sqrt(td + tau_med))
+    X, radius, stress_rms, nloc, ncomp, emb = embed_points(D, 2.5 * math.sqrt(td + tau_med))
     timings["embedding"] = time.perf_counter() - t1
+
+    resolution = 2 * math.pi / math.sqrt(omega[-1])
+    if uncertainty:
+        say("how well the distances determine the points")
+        t1 = time.perf_counter()
+        unc = embedding_uncertainty(D, emb["A"], X, emb["labels"], seed=seed)
+        timings["uncertainty"] = time.perf_counter() - t1
+    else:
+        unc = np.zeros(len(X))
+    uncertain = unc > 0.5 * resolution
+    ambiguous = bool(uncertain.mean() >= 0.1 or np.median(unc) > 0.3 * resolution)
 
     say("distances to the boundary")
     t1 = time.perf_counter()
@@ -568,7 +763,7 @@ def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
     if lipschitz:
         E = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
         rad = np.minimum(rad, (rad[None, :] + E).min(1))
-    loops = disk_union_boundary(X, rad)
+    loops = disk_union_boundary(X, rad, join_gap=0.1 * resolution)
     timings["boundary"] = time.perf_counter() - t1
     boundary = loops[0] if loops else np.zeros((0, 2))
     area = sum(_poly_area_perimeter(P)[0] for P in loops)
@@ -588,7 +783,11 @@ def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
         "n_local_pairs": nloc,
         "n_components": int(ncomp),       # > 1: parts not connected at this resolution
         "embedding_rms": stress_rms,      # rms misfit of the local distances
-        "resolution": 2 * math.pi / math.sqrt(omega[-1]),
+        "embedding_init": emb["init"],    # initial chart kept for each piece
+        "uncertainty": unc,               # bootstrap position uncertainty of each point
+        "uncertain": uncertain,           # points with uncertainty above half a wavelength
+        "ambiguous": ambiguous,           # a tenth of the points or more are uncertain
+        "resolution": resolution,
         "t_dist": td,
         "tau_states": tau_med,
         "timings": timings,

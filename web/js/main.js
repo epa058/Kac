@@ -439,6 +439,7 @@ function applyRecon() {
       boundaries: map ? r.boundaries.map((B) => B.map(map)) : r.aligned_boundaries,
       points: map ? r.points.map(map) : r.aligned_points,
       radii: r.radii, showPoints: state.reconPoints, showDisks: state.reconDisks,
+      uncertain: r.uncertain || null,
     };
   }
   if (r && fit && (state.fitShow || a)) {
@@ -590,7 +591,12 @@ function showReconInfo(r) {
     `resolution 2π/√ω_N = ${fmt(r.resolution, 3)}<br>` +
     `Hausdorff distance ${fmt(r.hausdorff, 3)} = ${fmt(r.hausdorff / diam, 2)} × diameter; ` +
     `mean ${fmt(r.mean_distance, 3)}; area ${fmt(r.area / r.area_true, 3)} × original` +
-    `${r.n_components > 1 ? `<br>${r.n_components} pieces not connected at this resolution` : ''}<br>` +
+    `${r.n_components > 1 ? `<br>${r.n_components} pieces not connected at this resolution` : ''}` +
+    `${r.ambiguous ? `<br><span class="warn">⚠ the local distances do not determine this shape well: ` +
+      `${r.n_uncertain} of ${r.n_points} points move by more than half a wavelength when the distances ` +
+      `are perturbed by their typical error (red rings). Thin parts can come out bent or folded; ` +
+      `more modes may help.</span>` : (r.n_uncertain ? `<br>${r.n_uncertain} point${r.n_uncertain > 1 ? 's' : ''} ` +
+      `poorly determined (red ring${r.n_uncertain > 1 ? 's' : ''})` : '')}<br>` +
     `Λ: ${Math.round(Math.sqrt(r.n_entries)).toLocaleString()}² stored entries · ` +
     `${r.time_data.toFixed(1)} s data + ${r.time_reconstruct.toFixed(1)} s reconstruction`;
   $('reconToggles').classList.remove('hidden');
@@ -625,7 +631,9 @@ function showFitInfo(f) {
     (f.consistent ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
                   : `<span class="verdict-bad">✗ ${f.vertices_fixed ? `no ${f.n_vertices}-gon fits the data`
                       : `no polygon fitting the data was found (tried ${Object.keys(f.trials).join(', ')} vertices)`}</span>` +
-                    `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`) + '<br>' +
+                    (state.recon && state.recon.ambiguous
+                      ? `<br>the reconstruction it starts from is not determined by the data here (see the warning above), so the fit has no reliable start`
+                      : `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`)) + '<br>' +
     `<b>λ̂ = ${f.coupling_fit.toFixed(4)}</b>${lam}<br>` +
     `Hausdorff distance ${rel(f.hausdorff / f.diameter)} × diameter${vtx}<br>` +
     `${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm · ${f.time.toFixed(1)} s`;

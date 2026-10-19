@@ -429,7 +429,11 @@ export class Plane2D {
       ctx.setLineDash([]);
     }
     if (r.showPoints) {
-      for (const p of r.points) this._dot(this.toScreen(p[0], p[1]), 2.6, '#d97706', null);
+      r.points.forEach((p, i) => {
+        const q = this.toScreen(p[0], p[1]);
+        this._dot(q, 2.6, '#d97706', null);
+        if (r.uncertain && r.uncertain[i]) this._dot(q, 5.5, null, '#dc2626', 1.4);   // poorly determined
+      });
     }
     if (r.fit) {                               // best-fit polygon: dotted teal, hollow vertices
       ctx.beginPath();

@@ -695,6 +695,10 @@ def reconstruct_payload(payload: dict) -> dict:
         "n_points": out["n_points"],
         "n_components": out["n_components"],
         "embedding_rms": out["embedding_rms"],
+        "uncertainty": (out["uncertainty"] / out["resolution"]).tolist(),   # in wavelengths
+        "uncertain": out["uncertain"].tolist(),
+        "n_uncertain": int(out["uncertain"].sum()),
+        "ambiguous": out["ambiguous"],
         "time_data": t_data,
         "time_reconstruct": out["timings"]["total"],
     }
