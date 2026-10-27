@@ -4,7 +4,7 @@ import { Plane2D } from './view2d.js';
 import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick } from './geometry.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
-import { Phi4Dynamics, duffingShift } from './dynamics.js';
+import { Phi4Dynamics } from './dynamics.js';
 import { C, NAMES, rgba } from './theme.js';
 
 const $ = (id) => document.getElementById(id);
@@ -385,11 +385,14 @@ function updatePhi4Info() {
   if (!state.phi4 || !d || !md) return;
   const E = d.energy();
   const j = md.j;
-  const delta = duffingShift(d.lambda, d.selfCoupling(j), state.sol.evals[j], ampValue(), state.sol.umax[j]);
   const other = E.quadratic > 0 ? 1 - E.modes[j] / E.quadratic : 0;
+  // The total energy is conserved by the equations, so its change is a numerical error;
+  // it is shown only if it becomes large enough to matter.
+  const drift = (E.total - d.E0) / d.E0;
   $('phi4Info').innerHTML =
-    `Duffing shift of mode ${j + 1} ≈ ${pct(delta)} · energy in other modes ${pct(other)} · ` +
-    `interaction energy ${pct(E.interaction / E.total)} · energy drift ${pct((E.total - d.E0) / d.E0)}`;
+    `energy in other modes: ${pct(other)} · interaction energy (λ/4!)∫φ⁴dx: ${pct(E.interaction / E.total)}` +
+    (Math.abs(drift) > 0.005 ? ` · <span class="warn">⚠ energy drift ${pct(drift)}: the time step is too coarse ` +
+      `for this amplitude; results are approximate</span>` : '');
   drawEnergyBars(E);
 }
 

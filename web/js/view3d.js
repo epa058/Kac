@@ -280,7 +280,7 @@ export class Scene3D {
     this.wire.visible = this.wireOn;
     // nodal lines (where the membrane crosses z = 0): fainter than the boundary
     this.nodalLines = new THREE.LineSegments(new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: NODAL_HEX, transparent: true, opacity: 0.4, depthWrite: false }));
+      new THREE.LineBasicMaterial({ color: NODAL_HEX, transparent: true, opacity: 0.16, depthWrite: false }));
     this.surfGroup.add(this.surface, this.wire, this.nodalLines);
     this.surfGroup.visible = false;
   }

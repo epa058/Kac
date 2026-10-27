@@ -10,7 +10,7 @@ export const POS_LEVEL_CSS = 'rgba(255,200,120,0.95)';
 export const NEG_LEVEL_CSS = 'rgba(140,242,255,0.95)';
 // Interior nodal lines are drawn paler than the boundary, which stays the most prominent line.
 export const NODAL_CSS = 'rgba(245,247,250,0.55)';
-export const NODAL_HEX = 0xd8dee8;
+export const NODAL_HEX = 0xaab4c4;      // 3D: a muted grey, drawn semi-transparent (view3d.js)
 const BASE_RGB = rgb(C.bg);
 // Base for the 3D surface: lighter than the background, so that the shading shows its shape.
 export const SURFACE_BASE_RGB = [62, 72, 92];
