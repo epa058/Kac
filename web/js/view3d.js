@@ -49,6 +49,47 @@ function textSprite(text, worldHeight, color = C.muted) {
   return sp;
 }
 
+// Even-odd test: is (x, y) inside the polygon pts?
+function insidePolygon(pts, x, y) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < xi + (y - yi) * (xj - xi) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+
+// Split the grid line {coordinate `across` = c}, running from lo to hi along the other
+// coordinate, into the parts outside and inside the polygon. Returns [outside, inside]
+// as lists of [s0, s1] intervals.
+function splitByPolygon(pts, across, c, lo, hi) {
+  if (pts.length < 3) return [[[lo, hi]], []];
+  const along = 1 - across, cuts = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    if ((a[across] > c) === (b[across] > c)) continue;
+    const t = (c - a[across]) / (b[across] - a[across]);
+    cuts.push(a[along] + t * (b[along] - a[along]));
+  }
+  cuts.sort((p, q) => p - q);
+  const inside = [];
+  for (let k = 0; k + 1 < cuts.length; k += 2) {
+    const s0 = Math.max(lo, cuts[k]), s1 = Math.min(hi, cuts[k + 1]);
+    if (s1 > s0) inside.push([s0, s1]);
+  }
+  const outside = [];
+  let s = lo;
+  for (const [s0, s1] of inside) { if (s0 > s) outside.push([s, s0]); s = s1; }
+  if (hi > s) outside.push([s, hi]);
+  return [outside, inside];
+}
+
+// Opacity of the parts of the plane z = 0 that lie inside the drum, so that the
+// membrane shows through where it dips below the plane.
+const INSIDE_GRID_OPACITY = 0.25;
+const INSIDE_LABEL_OPACITY = 0.35;
+const FILL_OPACITY = { edit: 0.07, mode: 0.025 };
+
 export class Scene3D {
   constructor(container) {
     this.container = container;
@@ -101,6 +142,7 @@ export class Scene3D {
   setPolygon(pts) {
     disposeGroup(this.gridGroup);
     disposeGroup(this.polyGroup);
+    this.fill = null;
     let xmin = -5, xmax = 5, ymin = -5, ymax = 5;
     if (pts.length) {
       xmin = Math.min(...pts.map((p) => p[0])); xmax = Math.max(...pts.map((p) => p[0]));
@@ -110,48 +152,61 @@ export class Scene3D {
     const D = Math.max(xmax - xmin, ymax - ymin, 1e-9);
     this.D = D;
 
-    // grid covering the polygon and the origin, with some margin
+    // Grid: a square centred on the origin, reaching the same distance in all four
+    // directions, large enough to hold the polygon with some margin.
     const pad = 0.35 * D;
-    let gx0 = Math.min(xmin, 0) - pad, gx1 = Math.max(xmax, 0) + pad;
-    let gy0 = Math.min(ymin, 0) - pad, gy1 = Math.max(ymax, 0) + pad;
-    const { step: major, mant } = niceStep(Math.max(gx1 - gx0, gy1 - gy0) / 10);
+    const reach = Math.max(Math.abs(xmin), Math.abs(xmax), Math.abs(ymin), Math.abs(ymax)) + pad;
+    const { step: major, mant } = niceStep(2 * reach / 10);
     const minor = major / (mant === 2 ? 4 : 5);
-    gx0 = Math.floor(gx0 / major) * major; gx1 = Math.ceil(gx1 / major) * major;
-    gy0 = Math.floor(gy0 / major) * major; gy1 = Math.ceil(gy1 / major) * major;
+    const R = Math.ceil(reach / major) * major;
+    const gx0 = -R, gx1 = R, gy0 = -R, gy1 = R;
     const zg = -1e-4 * D;
-    const minorPos = [], majorPos = [];
+    // Each line is split into the part outside the drum (drawn normally) and the part
+    // inside it (faint, so that the membrane is not covered by the grid).
+    const out = { minor: [], major: [], axis: [] }, inn = { minor: [], major: [], axis: [] };
+    const addLine = (kind, across, c, lo, hi) => {
+      const [o, i] = splitByPolygon(pts, across, c, lo, hi);
+      const put = (arr, [s0, s1]) => {
+        if (across === 0) arr.push(c, s0, zg, c, s1, zg);      // x = c, along y
+        else arr.push(s0, c, zg, s1, c, zg);                    // y = c, along x
+      };
+      o.forEach((iv) => put(out[kind], iv));
+      i.forEach((iv) => put(inn[kind], iv));
+    };
     const sub = Math.round(major / minor);
     for (let k = Math.round(gx0 / minor); k <= Math.round(gx1 / minor); k++) {
-      if (k === 0) continue;
-      const arr = k % sub === 0 ? majorPos : minorPos;
-      arr.push(k * minor, gy0, zg, k * minor, gy1, zg);
+      addLine(k === 0 ? 'axis' : k % sub === 0 ? 'major' : 'minor', 0, k * minor, gy0, gy1);
     }
     for (let k = Math.round(gy0 / minor); k <= Math.round(gy1 / minor); k++) {
-      if (k === 0) continue;
-      const arr = k % sub === 0 ? majorPos : minorPos;
-      arr.push(gx0, k * minor, zg, gx1, k * minor, zg);
+      addLine(k === 0 ? 'axis' : k % sub === 0 ? 'major' : 'minor', 1, k * minor, gx0, gx1);
     }
-    const seg = (arr, color) => {
+    const seg = (arr, color, opacity = 1) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }));
+      const mat = opacity < 1
+        ? new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+        : new THREE.LineBasicMaterial({ color });
+      return new THREE.LineSegments(g, mat);
     };
-    this.gridGroup.add(seg(minorPos, hexNum(C.gridMinor)), seg(majorPos, hexNum(C.gridMajor)));
-    this.gridGroup.add(seg([gx0, 0, zg, gx1, 0, zg, 0, gy0, zg, 0, gy1, zg], hexNum(C.axis)));
+    const colour = { minor: hexNum(C.gridMinor), major: hexNum(C.gridMajor), axis: hexNum(C.axis) };
+    for (const kind of ['minor', 'major', 'axis']) {
+      if (out[kind].length) this.gridGroup.add(seg(out[kind], colour[kind]));
+      if (inn[kind].length) this.gridGroup.add(seg(inn[kind], colour[kind], INSIDE_GRID_OPACITY));
+    }
 
-    // tick labels along the axes
+    // tick labels along the axes (faint where they fall inside the drum)
     const lh = major * 0.15;
+    const label = (text, x, y) => {
+      const sp = textSprite(text, lh);
+      sp.position.set(x, y, 0);
+      if (pts.length >= 3 && insidePolygon(pts, x, y)) sp.material.opacity = INSIDE_LABEL_OPACITY;
+      this.gridGroup.add(sp);
+    };
     for (let k = Math.round(gx0 / major); k <= Math.round(gx1 / major); k++) {
-      if (k === 0) continue;
-      const s = textSprite(formatTick(k * major, major), lh);
-      s.position.set(k * major, -lh * 1.1, 0);
-      this.gridGroup.add(s);
+      if (k !== 0) label(formatTick(k * major, major), k * major, -lh * 1.1);
     }
     for (let k = Math.round(gy0 / major); k <= Math.round(gy1 / major); k++) {
-      if (k === 0) continue;
-      const s = textSprite(formatTick(k * major, major), lh);
-      s.position.set(-lh * 1.6, k * major, 0);
-      this.gridGroup.add(s);
+      if (k !== 0) label(formatTick(k * major, major), -lh * 1.6, k * major);
     }
     const sx = textSprite('x', lh * 1.3, C.text); sx.position.set(gx1 + lh, 0, 0); this.gridGroup.add(sx);
     const sy = textSprite('y', lh * 1.3, C.text); sy.position.set(0, gy1 + lh, 0); this.gridGroup.add(sy);
@@ -169,8 +224,10 @@ export class Scene3D {
       if (closed) {
         const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
         const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape),
-          new THREE.MeshBasicMaterial({ color: hexNum(C.aqua), transparent: true, opacity: 0.07,
+          new THREE.MeshBasicMaterial({ color: hexNum(C.aqua), transparent: true,
+                                        opacity: this.mode ? FILL_OPACITY.mode : FILL_OPACITY.edit,
                                         side: THREE.DoubleSide, depthWrite: false }));
+        this.fill = fill;
         this.polyGroup.add(fill);
       }
     }
@@ -199,6 +256,7 @@ export class Scene3D {
   setSolution(sol) {
     disposeGroup(this.surfGroup);
     this.surface = null; this.wire = null; this.mode = null;
+    if (this.fill) this.fill.material.opacity = FILL_OPACITY.edit;
     this.sol = sol;
     if (!sol) return;
     const n = sol.n;
@@ -214,8 +272,9 @@ export class Scene3D {
     this.wire = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true,
       transparent: true, opacity: 0.10 }));
     this.wire.visible = this.wireOn;
+    // nodal lines (where the membrane crosses z = 0): fainter than the boundary
     this.nodalLines = new THREE.LineSegments(new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: NODAL_HEX }));
+      new THREE.LineBasicMaterial({ color: NODAL_HEX, transparent: true, opacity: 0.4, depthWrite: false }));
     this.surfGroup.add(this.surface, this.wire, this.nodalLines);
     this.surfGroup.visible = false;
   }
@@ -232,6 +291,7 @@ export class Scene3D {
     ng.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     this.nodalLines.geometry = ng;
     this.surfGroup.visible = true;
+    if (this.fill) this.fill.material.opacity = FILL_OPACITY.mode;
     this._update();
   }
 
@@ -267,6 +327,7 @@ export class Scene3D {
   hideMode() {
     this.mode = null;
     this.surfGroup.visible = false;
+    if (this.fill) this.fill.material.opacity = FILL_OPACITY.edit;
   }
 
   setAmplitude(a) { if (a !== this.amp) { this.amp = a; this._update(); } }

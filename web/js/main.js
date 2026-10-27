@@ -154,11 +154,10 @@ let engine = null;
 // ready it disappears (the versions go to the console).
 function onEngineStatus(text, st) {
   const el = $('engineInfo');
-  const who = engine ? engine.label : 'Solver';
-  el.textContent = `${who}: ${text}`;
+  el.textContent = `Solver: ${text}`;
   el.classList.toggle('error-text', st === 'error');
   el.classList.toggle('hidden', st === 'ready');
-  if (st === 'ready' && engine) console.info(`${who}: ${text}`);
+  if (st === 'ready' && engine) console.info(`${engine.label}: ${text}`);
   if (state.busy && st !== 'ready') $('busyText').textContent = text;
 }
 const enginePromise = createEngine(onEngineStatus).then((e) => {
@@ -224,8 +223,7 @@ function showSolution(sol) {
   const i = sol.info;
   $('solveInfo').innerHTML =
     `${sol.k} modes · ${sol.n.toLocaleString()} nodes · ${sol.m.toLocaleString()} triangles<br>` +
-    `P1 finite elements, h ≈ ${fmt(i.h, 3)} · ${i.eigensolver}<br>` +
-    `solved in ${i.timeTotal.toFixed(2)} s · ${i.engine}`;
+    `solved in ${i.timeTotal.toFixed(2)} s`;
   buildModeList(sol);
   $('modes').classList.remove('hidden');
   $('player').classList.remove('hidden');
@@ -324,12 +322,11 @@ function selectMode(j) {
 function updateModeLabel() {
   const md = state.modeData;
   if (!md) return;
-  const j = md.j, w = state.sol.evals[j], s = sub(j + 1);
+  const j = md.j, s = sub(j + 1);
   $('modeLabel').innerHTML = state.phi4
-    ? `<b>Mode ${j + 1}</b> &nbsp;ω${s} = ${fmt(w)} &nbsp;·&nbsp; φ(x, 0) = A u${s}(x)/max|u${s}|, φₜ(x, 0) = 0` +
+    ? `<b>Mode ${j + 1}</b> &nbsp;·&nbsp; φ(x, 0) = A u${s}(x)/max|u${s}|, φₜ(x, 0) = 0` +
       ` &nbsp;·&nbsp; φₜₜ − Δφ + (λ/6) φ³ = 0 on ${state.sol.k} modes`
-    : `<b>Mode ${j + 1}</b> &nbsp;ω${s} = ${fmt(w)} &nbsp;·&nbsp; u(x, t) = u${s}(x) cos(√ω${s} t)` +
-      ` &nbsp;·&nbsp; period 2π/√ω${s} = ${fmt(2 * Math.PI / Math.sqrt(w), 4)}`;
+    : `<b>Mode ${j + 1}</b> &nbsp;·&nbsp; u(x, t) = u${s}(x) cos(√ω${s} t)`;
 }
 
 function amplitude() {
