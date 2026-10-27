@@ -83,6 +83,8 @@ button.pill:hover:not(:disabled) { background: rgba(0, 229, 255, 0.12); border-c
 button.pill.active { background: rgba(0, 229, 255, 0.18); border-color: var(--aqua); }
 .row select { flex: 1; }
 label.check { font-size: 13px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+label.check.disabled { opacity: 0.4; cursor: not-allowed; }
+label.check.disabled input:disabled { opacity: 1; }
 input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 
 .seg { display: flex; margin-top: 12px; background: #0c121c; border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
@@ -132,7 +134,9 @@ label.slider span { min-width: 34px; font-variant-numeric: tabular-nums; color: 
 #reconBox .row.field label { width: 52px; }
 #reconToggles { flex-wrap: wrap; row-gap: 4px; column-gap: 10px; }
 .recon-info { margin-top: 8px; line-height: 1.45; }
+.n-warn { margin: -2px 0 8px; line-height: 1.4; }
 .recon-info b { color: var(--ink); font-weight: 600; }
+.recon-info span[title] { cursor: help; }
 .swatch { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--gold); vertical-align: middle; margin-right: 4px; }
 .swatch.fit { border-top: 2px dotted var(--violet); }
 #fitBox { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }

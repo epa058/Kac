@@ -114,6 +114,8 @@ function refreshButtons() {
   $('btnRedo').disabled = !ed || !state.redo.length;
   $('btnClear').disabled = !ed || !n;
   $('preset').disabled = !ed;
+  $('snap').disabled = !ed;                       // snapping only matters while editing
+  $('snap').closest('label').classList.toggle('disabled', !ed);
   $('btnContinue').disabled = !ed || n < 3 || !isSimple(state.pts);
   $('btnContinue').classList.toggle('hidden', state.locked);
   $('btnEdit').classList.toggle('hidden', !state.locked);
@@ -163,8 +165,18 @@ function onEngineStatus(text, st) {
 const enginePromise = createEngine(onEngineStatus).then((e) => {
   engine = e;
   onEngineStatus(e.kind === 'server' ? 'ready' : e.statusText, e.kind === 'server' ? 'ready' : 'loading');
+  updateNWarning();
   return e;
 });
+// Warning under the reconstruction's N selector: large N is slow only when Python runs
+// in the browser (with the local server, N = 100 takes a few seconds).
+function updateNWarning() {
+  const N = parseInt($('nLambda').value, 10);
+  const browser = !!engine && engine.kind === 'pyodide';
+  $('nLambdaWarn').classList.toggle('hidden', !(N >= 80 && browser));
+  $('fitWarn').classList.toggle('hidden', !browser);      // the polygon fit solves the drum many times
+}
+$('nLambda').addEventListener('change', updateNWarning);
 
 $('btnContinue').onclick = async () => {
   if (state.pts.length < 3 || !isSimple(state.pts)) return;
@@ -512,10 +524,11 @@ function stepAlignAnimation(now) {
   const hold = 450;                         // show the starting pose briefly
   a.s = Math.min(1, Math.max(0, (now - a.t0 - hold) / a.dur));
   const deg = Math.round(a.theta * 180 / Math.PI);
-  const phase = a.s <= 0 ? 'the chart from the data, placed beside the original'
+  const phase = a.s <= 0 ? 'the reconstructed shape, placed beside the original'
     : a.f < 0 && a.s < 0.3 ? 'reflection'
     : a.s < 1 ? `rotation by ${deg}° and translation`
-    : `rigid motion: ${a.f < 0 ? 'a reflection, then ' : ''}rotation by ${deg}° and a translation`;
+    : a.f < 0 ? `rigid motion: a reflection, a rotation by ${deg}°, and a translation`
+    : `rigid motion: a rotation by ${deg}° and a translation`;
   $('insetCaption').textContent = phase;
   if (a.s >= 1) {
     state.reconAnim = null;
@@ -590,21 +603,19 @@ function drawInset() {
 function showReconInfo(r) {
   const diam = r.diameter;
   $('reconInfo').innerHTML =
-    `<span class="swatch"></span>reconstructed boundary, placed on the original by the best rigid motion` +
-    `${r.reflected ? ' (with a reflection)' : ''} for comparison<br>` +
-    `<b>λ̂ = ${fmt(r.coupling_estimate, 5)}</b> (λ = ${fmt(r.coupling, 5)})<br>` +
-    `${r.n_points} points from N = ${r.n_lambda} modes, ω_N = ${fmt(r.omega_max, 4)}; ` +
-    `resolution 2π/√ω_N = ${fmt(r.resolution, 3)}<br>` +
-    `Hausdorff distance ${fmt(r.hausdorff, 3)} = ${fmt(r.hausdorff / diam, 2)} × diameter; ` +
-    `mean ${fmt(r.mean_distance, 3)}; area ${fmt(r.area / r.area_true, 3)} × original` +
+    `<span class="swatch"></span>reconstructed boundary, superposed on the original by the best rigid motion ` +
+    `for comparison<br>` +
+    `<b>reconstructed λ = ${fmt(r.coupling_estimate, 5)}</b> (original λ = ${fmt(r.coupling, 5)})<br>` +
+    `${r.n_points} points from N = ${r.n_lambda} modes · resolution 2π/√ω_N = ${fmt(r.resolution, 3)}<br>` +
+    `error vs original: Hausdorff ${fmt(r.hausdorff / diam, 2)} × diameter ` +
+    `(${fmt(r.hausdorff / r.resolution, 2)} × resolution), mean ${fmt(r.mean_distance / diam, 2)} × diameter` +
     `${r.n_components > 1 ? `<br>${r.n_components} pieces not connected at this resolution` : ''}` +
     `${r.ambiguous ? `<br><span class="warn">⚠ the local distances do not determine this shape well: ` +
       `${r.n_uncertain} of ${r.n_points} points move by more than half a wavelength when the distances ` +
       `are perturbed by their typical error (${NAMES.warn} rings). Thin parts can come out bent or folded; ` +
       `more modes may help.</span>` : (r.n_uncertain ? `<br>${r.n_uncertain} point${r.n_uncertain > 1 ? 's' : ''} ` +
       `poorly determined (${NAMES.warn} ring${r.n_uncertain > 1 ? 's' : ''})` : '')}<br>` +
-    `Λ: ${Math.round(Math.sqrt(r.n_entries)).toLocaleString()}² stored entries · ` +
-    `${r.time_data.toFixed(1)} s data + ${r.time_reconstruct.toFixed(1)} s reconstruction`;
+    `computed in: ${r.time_data.toFixed(1)} s data + ${r.time_reconstruct.toFixed(1)} s reconstruction`;
   $('reconToggles').classList.remove('hidden');
   $('fitBox').classList.remove('hidden');
 }
@@ -626,23 +637,29 @@ function fmtE(x) {
 function showFitInfo(f) {
   const tried = Object.entries(f.trials).map(([v, t]) => `${v}${t.consistent ? ' ✓' : ' ✗'}`).join(', ');
   const rel = (x) => (x < 0.01 ? fmtE(x) : fmt(x, 2));
-  const lam = state.recon ? ` (λ = ${fmt(state.recon.coupling, 5)})` : '';
+  const lam = state.recon ? ` (original λ = ${fmt(state.recon.coupling, 5)})` : '';
   const vtx = f.n_vertices === f.n_vertices_original
-    ? `; vertices within ${rel(f.vertex_error / f.diameter)}` : ` (the original has ${f.n_vertices_original} vertices)`;
+    ? `, vertices within ${rel(f.vertex_error / f.diameter)} × diameter`
+    : ` (the original has ${f.n_vertices_original} vertices)`;
+  // the numbers behind the verdict, on hover
+  const details = `${f.vertices_fixed ? 'number of vertices assumed' : `vertex counts tried: ${tried}`}\n` +
+    `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, Λ_nnmm ${fmtE(f.vertex_mismatch)}\n` +
+    `model accuracy: eigenvalues ${fmtE(f.accuracy_eigenvalues)}, Λ_nnmm ${fmtE(f.accuracy_vertex)}\n` +
+    `data used: ${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm`;
   $('fitInfo').innerHTML =
-    `<span class="swatch fit"></span>best-fit polygon, placed on the original by its best rigid motion<br>` +
-    `<b>${f.n_vertices} vertices</b> · ${f.vertices_fixed ? 'assumed' : `tried ${tried}`}<br>` +
-    `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, Λ_nnmm ${fmtE(f.vertex_mismatch)}; ` +
-    `model accuracy ${fmtE(f.accuracy_eigenvalues)}, ${fmtE(f.accuracy_vertex)}<br>` +
+    `<span class="swatch fit"></span>best-fit polygon, superposed on the original by its best rigid motion<br>` +
+    `<b>${f.n_vertices} vertices</b>, ${f.vertices_fixed ? 'assumed' : 'chosen from the data'}<br>` +
+    `<span title="${details}">` +
     (f.consistent ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
                   : `<span class="verdict-bad">✗ ${f.vertices_fixed ? `no ${f.n_vertices}-gon fits the data`
                       : `no polygon fitting the data was found (tried ${Object.keys(f.trials).join(', ')} vertices)`}</span>` +
                     (state.recon && state.recon.ambiguous
                       ? `<br>the reconstruction it starts from is not determined by the data here (see the warning above), so the fit has no reliable start`
-                      : `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`)) + '<br>' +
-    `<b>λ̂ = ${f.coupling_fit.toFixed(4)}</b>${lam}<br>` +
-    `Hausdorff distance ${rel(f.hausdorff / f.diameter)} × diameter${vtx}<br>` +
-    `${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm · ${f.time.toFixed(1)} s`;
+                      : `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`)) +
+    '</span><br>' +
+    `<b>fitted λ = ${f.coupling_fit.toFixed(4)}</b>${lam}<br>` +
+    `error vs original: Hausdorff ${rel(f.hausdorff / f.diameter)} × diameter${vtx}<br>` +
+    `computed in: ${f.time.toFixed(1)} s`;
   $('fitToggles').classList.remove('hidden');
 }
 
@@ -655,9 +672,6 @@ $('btnFitPoly').onclick = async () => {
   $('busyText').textContent = 'Fitting a polygon to the data…';
   try {
     const eng = await enginePromise;
-    $('busyNote').textContent = eng.kind === 'pyodide'
-      ? 'Running in your browser: this solves the drum many times and can take several minutes (much faster with python serve.py).'
-      : 'Each candidate polygon is solved many times; this takes up to a few minutes.';
     await new Promise((res) => setTimeout(res, 30));
     const v = $('fitVertices').value;
     const res = await eng.fitPolygon({ recon_id: r.recon_id, n_vertices: v === 'auto' ? 'auto' : parseInt(v, 10) });
@@ -693,11 +707,9 @@ $('btnRecon').onclick = async () => {
   state.busy = true; refreshButtons();
   $('btnRecon').disabled = true;
   $('busy').classList.remove('hidden');
-  $('busyText').textContent = `Computing Λ_ijkl for N = ${N} modes and reconstructing…`;
+  $('busyText').textContent = `Computing Λ_ijkl for N = ${N} modes and reconstructing shape…`;
   try {
     const eng = await enginePromise;
-    $('busyNote').textContent = eng.kind === 'pyodide'
-      ? 'Running in your browser; N ≥ 80 can take a minute or more.' : '';
     await new Promise((r) => setTimeout(r, 30));
     const res = await eng.reconstruct({
       solution_id: state.sol.solutionId, vertices: state.solveParams.vertices,
