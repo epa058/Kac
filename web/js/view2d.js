@@ -2,7 +2,8 @@
 // an eigenfunction as a colour field with level curves.
 
 import { niceStep, formatTick, closestOnSegment, isSimple, insertVertex } from './geometry.js';
-import { rasterize, contour, NODAL_CSS } from './field.js';
+import { rasterize, contour, NODAL_CSS, POS_LEVEL_CSS, NEG_LEVEL_CSS } from './field.js';
+import { C, rgba } from './theme.js';
 
 const VERTEX_HIT_PX = 9;
 const EDGE_HIT_PX = 7;
@@ -258,7 +259,7 @@ export class Plane2D {
     this.dirty = false;
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, this.W, this.H);
     const steps = this.gridSteps();
     this._drawGrid(steps);
@@ -288,14 +289,14 @@ export class Plane2D {
       }
       ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
     };
-    lines('#eef0f3', 1, (k) => k % sub !== 0);
-    lines('#d5dae0', 1, (k) => k % sub === 0 && k !== 0);
+    lines(C.gridMinor, 1, (k) => k % sub !== 0);
+    lines(C.gridMajor, 1, (k) => k % sub === 0 && k !== 0);
     // axes
     const [ox, oy] = this.toScreen(0, 0);
     ctx.beginPath();
     if (oy >= 0 && oy <= this.H) { ctx.moveTo(0, Math.round(oy) + 0.5); ctx.lineTo(this.W, Math.round(oy) + 0.5); }
     if (ox >= 0 && ox <= this.W) { ctx.moveTo(Math.round(ox) + 0.5, 0); ctx.lineTo(Math.round(ox) + 0.5, this.H); }
-    ctx.strokeStyle = '#30353b'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = C.axis; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
   _drawLabels({ major }) {
@@ -304,7 +305,7 @@ export class Plane2D {
     const [x1, y0] = this.toWorld(this.W, this.H);
     const [ox, oy] = this.toScreen(0, 0);
     ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.fillStyle = '#3a3f46';
+    ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.fillStyle = C.muted;
     ctx.lineJoin = 'round';
     const lab = (t, x, y) => { ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };
     // x labels below the x-axis (clamped to the window)
@@ -400,7 +401,7 @@ export class Plane2D {
           const cu = sgn * cDisp / f.amp;
           if (Math.abs(cu) >= f.umax) continue;
           const segs = contour(f.sol, f.u, f.range, cu);
-          strokeSegs(segs, sgn > 0 ? 'rgba(120,14,20,0.85)' : 'rgba(14,52,110,0.85)', 1);
+          strokeSegs(segs, sgn > 0 ? POS_LEVEL_CSS : NEG_LEVEL_CSS, 1);
         }
       }
     }
@@ -418,31 +419,31 @@ export class Plane2D {
         ctx.moveTo(q[0] + r.radii[i] * this.view.scale, q[1]);
         ctx.arc(q[0], q[1], r.radii[i] * this.view.scale, 0, 2 * Math.PI);
       });
-      ctx.strokeStyle = 'rgba(217,119,6,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = rgba(C.gold, 0.28); ctx.lineWidth = 1; ctx.stroke();
     }
     for (const B of r.boundaries) {
       ctx.beginPath();
       B.forEach((p, i) => { const q = this.toScreen(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
       ctx.closePath();
       ctx.setLineDash([7, 5]);
-      ctx.strokeStyle = '#d97706'; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.strokeStyle = C.gold; ctx.lineWidth = 2.2; ctx.stroke();
       ctx.setLineDash([]);
     }
     if (r.showPoints) {
       r.points.forEach((p, i) => {
         const q = this.toScreen(p[0], p[1]);
-        this._dot(q, 2.6, '#d97706', null);
-        if (r.uncertain && r.uncertain[i]) this._dot(q, 5.5, null, '#dc2626', 1.4);   // poorly determined
+        this._dot(q, 2.8, C.gold, C.bg, 1);
+        if (r.uncertain && r.uncertain[i]) this._dot(q, 5.5, null, C.pink, 1.4);   // poorly determined
       });
     }
-    if (r.fit) {                               // best-fit polygon: dotted teal, hollow vertices
+    if (r.fit) {                               // best-fit polygon: dotted violet, hollow vertices
       ctx.beginPath();
       r.fit.forEach((p, i) => { const q = this.toScreen(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
       ctx.closePath();
       ctx.setLineDash([2, 4]); ctx.lineCap = 'round';
-      ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.strokeStyle = C.violet; ctx.lineWidth = 2.6; ctx.stroke();
       ctx.setLineDash([]); ctx.lineCap = 'butt';
-      for (const p of r.fit) this._dot(this.toScreen(p[0], p[1]), 4.2, '#ffffff', '#0d9488');
+      for (const p of r.fit) this._dot(this.toScreen(p[0], p[1]), 4.2, C.bg, C.violet);
     }
     ctx.restore();
   }
@@ -459,9 +460,9 @@ export class Plane2D {
       if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
     });
     if (n >= 3) ctx.closePath();
-    if (n >= 3 && !locked) { ctx.fillStyle = 'rgba(37,99,235,0.07)'; ctx.fill(); }
+    if (n >= 3 && !locked) { ctx.fillStyle = rgba(C.aqua, 0.07); ctx.fill(); }
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = locked ? '#111111' : '#2563eb';
+    ctx.strokeStyle = locked ? C.white : C.aqua;
     ctx.lineWidth = locked ? 2.4 : 2;
     ctx.stroke();
   }
@@ -480,10 +481,10 @@ export class Plane2D {
         const a = this.toScreen(...pts[this.hover.index]);
         const b = this.toScreen(...pts[(this.hover.index + 1) % n]);
         ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
-        ctx.strokeStyle = 'rgba(37,99,235,0.35)'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
+        ctx.strokeStyle = rgba(C.aqua, 0.35); ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
         ctx.lineCap = 'butt';
         const q = this.toScreen(...this.snap(this.hover.point));
-        this._dot(q, 4, '#ffffff', '#2563eb');
+        this._dot(q, 4, C.bg, C.aqua);
       }
       // preview of where a click would add a vertex
       if (!this.hover && !d && this.mouseS && pts.length >= 1) {
@@ -498,11 +499,11 @@ export class Plane2D {
           const prev = this.toScreen(...cand[(i - 1 + m) % m]);
           ctx.moveTo(prev[0], prev[1]); ctx.lineTo(qs[0], qs[1]);
           if (m >= 3) { const next = this.toScreen(...cand[(i + 1) % m]); ctx.lineTo(next[0], next[1]); }
-          ctx.strokeStyle = 'rgba(37,99,235,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.strokeStyle = rgba(C.aqua, 0.6); ctx.lineWidth = 1.5; ctx.stroke();
           ctx.setLineDash([]);
-          this._dot(qs, 3.5, 'rgba(37,99,235,0.5)', null);
+          this._dot(qs, 3.5, rgba(C.aqua, 0.5), null);
         } else {
-          this._dot(qs, 6, null, '#dc2626');
+          this._dot(qs, 6, null, C.pink);
         }
       }
       // vertices
@@ -510,16 +511,16 @@ export class Plane2D {
         const q = this.toScreen(p[0], p[1]);
         const hot = (this.hover && this.hover.type === 'vertex' && this.hover.index === i && !d) ||
                     (d && d.type === 'vertex' && d.index === i);
-        this._dot(q, hot ? 6.5 : 5, '#ffffff', '#2563eb', 2);
+        this._dot(q, hot ? 6.5 : 5, C.bg, C.aqua, 2);
       });
       // rejected drag position
       if (d && d.invalid) {
-        if (d.type === 'vertex' && d.ghost) this._dot(this.toScreen(...d.ghost), 6, 'rgba(220,38,38,0.25)', '#dc2626', 2);
+        if (d.type === 'vertex' && d.ghost) this._dot(this.toScreen(...d.ghost), 6, rgba(C.pink, 0.25), C.pink, 2);
         if (d.type === 'edge' && d.ghostEdge) {
           const a = this.toScreen(...d.ghostEdge[0]), b = this.toScreen(...d.ghostEdge[1]);
           ctx.setLineDash([4, 4]);
           ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
-          ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.strokeStyle = C.pink; ctx.lineWidth = 2; ctx.stroke();
           ctx.setLineDash([]);
         }
       }
@@ -532,14 +533,14 @@ export class Plane2D {
     if (label) {
       ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.fillStyle = '#1f2937';
+      ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.fillStyle = C.text;
       ctx.strokeText(label, at[0] + 9, at[1] - 7); ctx.fillText(label, at[0] + 9, at[1] - 7);
     }
     if (this.mouseS) {
       const t = this.fmtPoint(this.toWorld(...this.mouseS));
       ctx.font = '12px ui-monospace, "Cascadia Mono", Consolas, monospace';
       ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.fillStyle = '#6b7280';
+      ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.fillStyle = C.muted;
       ctx.strokeText(t, 12, this.H - 8); ctx.fillText(t, 12, this.H - 8);
     }
   }

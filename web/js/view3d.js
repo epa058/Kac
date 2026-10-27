@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { divergingRGB, NODAL_HEX } from './field.js';
+import { divergingRGB, NODAL_HEX, SURFACE_BASE_RGB } from './field.js';
+import { C, hexNum } from './theme.js';
 import { niceStep, formatTick } from './geometry.js';
 
 // sRGB byte -> linear float, since three.js treats vertex colours as linear
@@ -26,7 +27,7 @@ function disposeGroup(g) {
   }
 }
 
-function textSprite(text, worldHeight, color = '#3a3f46') {
+function textSprite(text, worldHeight, color = C.muted) {
   const fontPx = 48;
   const cv = document.createElement('canvas');
   const ctx = cv.getContext('2d');
@@ -36,7 +37,7 @@ function textSprite(text, worldHeight, color = '#3a3f46') {
   const c2 = cv.getContext('2d');
   c2.font = `${fontPx}px -apple-system, "Segoe UI", system-ui, sans-serif`;
   c2.textAlign = 'center'; c2.textBaseline = 'middle';
-  c2.lineWidth = 8; c2.strokeStyle = 'rgba(255,255,255,0.9)'; c2.lineJoin = 'round';
+  c2.lineWidth = 8; c2.strokeStyle = C.halo; c2.lineJoin = 'round';
   c2.strokeText(text, w / 2, cv.height / 2);
   c2.fillStyle = color; c2.fillText(text, w / 2, cv.height / 2);
   const tex = new THREE.CanvasTexture(cv);
@@ -56,7 +57,7 @@ export class Scene3D {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xffffff);
+    this.scene.background = new THREE.Color(hexNum(C.bg));
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
     this.camera.up.set(0, 0, 1);
     this.camera.position.set(0, -12, 9);
@@ -65,7 +66,7 @@ export class Scene3D {
     this.controls.dampingFactor = 0.12;
     this.controls.screenSpacePanning = true;
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x9aa4b2, 1.6);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x6c7890, 1.6);
     hemi.position.set(0, 0, 1);
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -135,8 +136,8 @@ export class Scene3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
       return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }));
     };
-    this.gridGroup.add(seg(minorPos, 0xeceff3), seg(majorPos, 0xcfd5dc));
-    this.gridGroup.add(seg([gx0, 0, zg, gx1, 0, zg, 0, gy0, zg, 0, gy1, zg], 0x30353b));
+    this.gridGroup.add(seg(minorPos, hexNum(C.gridMinor)), seg(majorPos, hexNum(C.gridMajor)));
+    this.gridGroup.add(seg([gx0, 0, zg, gx1, 0, zg, 0, gy0, zg, 0, gy1, zg], hexNum(C.axis)));
 
     // tick labels along the axes
     const lh = major * 0.15;
@@ -152,8 +153,8 @@ export class Scene3D {
       s.position.set(-lh * 1.6, k * major, 0);
       this.gridGroup.add(s);
     }
-    const sx = textSprite('x', lh * 1.3, '#111'); sx.position.set(gx1 + lh, 0, 0); this.gridGroup.add(sx);
-    const sy = textSprite('y', lh * 1.3, '#111'); sy.position.set(0, gy1 + lh, 0); this.gridGroup.add(sy);
+    const sx = textSprite('x', lh * 1.3, C.text); sx.position.set(gx1 + lh, 0, 0); this.gridGroup.add(sx);
+    const sy = textSprite('y', lh * 1.3, C.text); sy.position.set(0, gy1 + lh, 0); this.gridGroup.add(sy);
 
     // polygon: light fill on the plane and outline
     if (pts.length >= 2) {
@@ -164,11 +165,11 @@ export class Scene3D {
         const a = pts[i], b = pts[(i + 1) % n];
         ol.push(a[0], a[1], 2e-4 * D, b[0], b[1], 2e-4 * D);
       }
-      this.polyGroup.add(seg(ol, 0x111111));
+      this.polyGroup.add(seg(ol, hexNum(C.white)));
       if (closed) {
         const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
         const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape),
-          new THREE.MeshBasicMaterial({ color: 0xdbe4ef, transparent: true, opacity: 0.55,
+          new THREE.MeshBasicMaterial({ color: hexNum(C.aqua), transparent: true, opacity: 0.07,
                                         side: THREE.DoubleSide, depthWrite: false }));
         this.polyGroup.add(fill);
       }
@@ -176,7 +177,7 @@ export class Scene3D {
     if (pts.length) {
       const dots = new THREE.BufferGeometry();
       dots.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap((p) => [p[0], p[1], 3e-4 * D]), 3));
-      this.polyGroup.add(new THREE.Points(dots, new THREE.PointsMaterial({ color: 0x2563eb, size: 6, sizeAttenuation: false })));
+      this.polyGroup.add(new THREE.Points(dots, new THREE.PointsMaterial({ color: hexNum(C.aqua), size: 6, sizeAttenuation: false })));
     }
     this.camera.near = D * 1e-3;
     this.camera.far = D * 200;
@@ -210,8 +211,8 @@ export class Scene3D {
     this.surface = new THREE.Mesh(g, new THREE.MeshPhongMaterial({
       vertexColors: true, side: THREE.DoubleSide, shininess: 35, specular: 0x1a1a1a,
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    this.wire = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true,
-      transparent: true, opacity: 0.12 }));
+    this.wire = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true,
+      transparent: true, opacity: 0.10 }));
     this.wire.visible = this.wireOn;
     this.nodalLines = new THREE.LineSegments(new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: NODAL_HEX }));
@@ -242,24 +243,24 @@ export class Scene3D {
     for (const B of recon.boundaries) {
       const g = new THREE.BufferGeometry().setFromPoints(B.map((p) => new THREE.Vector3(p[0], p[1], z)));
       const line = new THREE.LineLoop(g, new THREE.LineDashedMaterial({
-        color: 0xd97706, dashSize: 0.025 * this.D, gapSize: 0.018 * this.D }));
+        color: hexNum(C.gold), dashSize: 0.025 * this.D, gapSize: 0.018 * this.D }));
       line.computeLineDistances();
       this.reconGroup.add(line);
     }
     if (recon.showPoints) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(recon.points.flatMap((p) => [p[0], p[1], z]), 3));
-      this.reconGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xd97706, size: 4, sizeAttenuation: false })));
+      this.reconGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ color: hexNum(C.gold), size: 4, sizeAttenuation: false })));
     }
     if (recon.fit) {
       const g = new THREE.BufferGeometry().setFromPoints(recon.fit.map((p) => new THREE.Vector3(p[0], p[1], 2 * z)));
       const line = new THREE.LineLoop(g, new THREE.LineDashedMaterial({
-        color: 0x0d9488, dashSize: 0.008 * this.D, gapSize: 0.014 * this.D }));
+        color: hexNum(C.violet), dashSize: 0.008 * this.D, gapSize: 0.014 * this.D }));
       line.computeLineDistances();
       this.reconGroup.add(line);
       const gp = new THREE.BufferGeometry();
       gp.setAttribute('position', new THREE.Float32BufferAttribute(recon.fit.flatMap((p) => [p[0], p[1], 2 * z]), 3));
-      this.reconGroup.add(new THREE.Points(gp, new THREE.PointsMaterial({ color: 0x0d9488, size: 7, sizeAttenuation: false })));
+      this.reconGroup.add(new THREE.Points(gp, new THREE.PointsMaterial({ color: hexNum(C.violet), size: 7, sizeAttenuation: false })));
     }
   }
 
@@ -283,7 +284,7 @@ export class Scene3D {
     for (let i = 0; i < u.length; i++) {
       const v = a * u[i] / umax;
       pos[3 * i + 2] = H * v;
-      const c = divergingRGB(v);
+      const c = divergingRGB(v, SURFACE_BASE_RGB);
       col[3 * i] = LIN[c[0] | 0]; col[3 * i + 1] = LIN[c[1] | 0]; col[3 * i + 2] = LIN[c[2] | 0];
     }
     g.attributes.position.needsUpdate = true;

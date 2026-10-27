@@ -1,20 +1,30 @@
 // Scalar fields on the triangle mesh: colour map, rasterisation, level curves.
 
-export const POS_RGB = [200, 32, 38];    // u > 0
-export const NEG_RGB = [33, 102, 172];   // u < 0
-// Interior nodal lines are drawn paler than the boundary, which stays the most prominent line.
-export const NODAL_CSS = 'rgba(30,30,30,0.5)';
-export const NODAL_HEX = 0x8c8c8c;
-const BASE_RGB = [247, 247, 247];
+import { C, rgb } from './theme.js';
 
-// Diverging colour for v in [-1, 1]: light grey at 0, red/blue at +-1.
-export function divergingRGB(v) {
+export const POS_RGB = rgb(C.orange);    // u > 0
+export const NEG_RGB = rgb(C.aqua);      // u < 0
+// Level curves: paler tints of the two colours, opaque, so that they stand out from
+// the fill around them (whose opacity is at most |u|/max|u|).
+export const POS_LEVEL_CSS = 'rgba(255,200,120,0.95)';
+export const NEG_LEVEL_CSS = 'rgba(140,242,255,0.95)';
+// Interior nodal lines are drawn paler than the boundary, which stays the most prominent line.
+export const NODAL_CSS = 'rgba(245,247,250,0.55)';
+export const NODAL_HEX = 0xd8dee8;
+const BASE_RGB = rgb(C.bg);
+// Base for the 3D surface: lighter than the background, so that the shading shows its shape.
+export const SURFACE_BASE_RGB = [62, 72, 92];
+
+// Diverging colour for v in [-1, 1]: the base colour at 0, orange/aqua at +-1. With
+// the background as base this matches the 2D fill, which blends the colour onto the
+// background with opacity |v|.
+export function divergingRGB(v, base = BASE_RGB) {
   const a = Math.min(1, Math.abs(v));
   const c = v >= 0 ? POS_RGB : NEG_RGB;
   return [
-    BASE_RGB[0] + a * (c[0] - BASE_RGB[0]),
-    BASE_RGB[1] + a * (c[1] - BASE_RGB[1]),
-    BASE_RGB[2] + a * (c[2] - BASE_RGB[2]),
+    base[0] + a * (c[0] - base[0]),
+    base[1] + a * (c[1] - base[1]),
+    base[2] + a * (c[2] - base[2]),
   ];
 }
 

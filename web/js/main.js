@@ -5,6 +5,7 @@ import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick } from './g
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
 import { Phi4Dynamics, duffingShift } from './dynamics.js';
+import { C, NAMES, rgba } from './theme.js';
 
 const $ = (id) => document.getElementById(id);
 const SUB = '₀₁₂₃₄₅₆₇₈₉';
@@ -98,8 +99,8 @@ function onPolygonChanged() {
   const pts = state.pts, n = pts.length;
   let info;
   if (n === 0) info = 'No vertices yet. Click on the plane to add some.';
-  else if (n < 3) info = `${n} vert${n === 1 ? 'ex' : 'ices'} · add ${3 - n} more`;
-  else info = `${n} vertices · area ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter ${fmt(perimeter(pts), 4)}`;
+  else if (n < 3) info = `vertices: ${n} · add ${3 - n} more`;
+  else info = `vertices: ${n} · area: ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter: ${fmt(perimeter(pts), 4)}`;
   $('polyInfo').textContent = info;
   refreshButtons();
   plane.dirty = true;
@@ -149,11 +150,15 @@ $('preset').onchange = (e) => {
 // The engine (local Python server, or Python running in the browser) is chosen
 // at start-up; the in-browser runtime starts downloading straight away.
 let engine = null;
+// The status line is shown only while the solver loads or if it failed; once it is
+// ready it disappears (the versions go to the console).
 function onEngineStatus(text, st) {
   const el = $('engineInfo');
   const who = engine ? engine.label : 'Solver';
   el.textContent = `${who}: ${text}`;
   el.classList.toggle('error-text', st === 'error');
+  el.classList.toggle('hidden', st === 'ready');
+  if (st === 'ready' && engine) console.info(`${who}: ${text}`);
   if (state.busy && st !== 'ready') $('busyText').textContent = text;
 }
 const enginePromise = createEngine(onEngineStatus).then((e) => {
@@ -292,11 +297,11 @@ function drawThumb(cv, sol, j) {
     const a = toCss(nodal[i], nodal[i + 1]), b = toCss(nodal[i + 2], nodal[i + 3]);
     ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
   }
-  ctx.strokeStyle = 'rgba(0,0,0,0.38)'; ctx.lineWidth = 0.7; ctx.stroke();
+  ctx.strokeStyle = 'rgba(245,247,250,0.45)'; ctx.lineWidth = 0.7; ctx.stroke();
   ctx.beginPath();
   sol.polygon.forEach((p, i) => { const q = toCss(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
   ctx.closePath();
-  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.strokeStyle = C.white; ctx.lineWidth = 1.2; ctx.stroke();
 }
 
 function selectMode(j) {
@@ -402,7 +407,7 @@ function drawEnergyBars(E) {
   const j = state.modeData ? state.modeData.j : -1;
   for (let l = 0; l < k; l++) {
     const h = Math.sqrt(Math.max(0, E.modes[l] / tot)) * (H - 2);
-    ctx.fillStyle = l === j ? '#2563eb' : '#d97706';
+    ctx.fillStyle = l === j ? C.aqua : C.gold;
     ctx.fillRect(l * bw + 0.5, H - h, Math.max(1, bw - 1), h);
   }
 }
@@ -539,25 +544,25 @@ function drawInset() {
   const S = (p) => [Wc / 2 + (p[0] - cx) * sc, (Hc - 14) / 2 - (p[1] - cy) * sc];
   // the chart's own axes through its origin (the centroid of the points)
   const o = S([0, 0]);
-  ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+  ctx.strokeStyle = C.gridMajor; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0, o[1] + 0.5); ctx.lineTo(Wc, o[1] + 0.5); ctx.moveTo(o[0] + 0.5, 0); ctx.lineTo(o[0] + 0.5, Hc); ctx.stroke();
-  ctx.fillStyle = '#9ca3af'; ctx.font = 'italic 11px -apple-system, "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = C.muted; ctx.font = 'italic 11px -apple-system, "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText('s₁', Wc - 4, o[1] - 2);
   ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('s₂', o[0] + 4, 3);
   if (state.reconDisks) {
     ctx.beginPath();
     r.points.forEach((p, i) => { const q = S(p); ctx.moveTo(q[0] + r.radii[i] * sc, q[1]); ctx.arc(q[0], q[1], r.radii[i] * sc, 0, 2 * Math.PI); });
-    ctx.strokeStyle = 'rgba(217,119,6,0.25)'; ctx.stroke();
+    ctx.strokeStyle = rgba(C.gold, 0.28); ctx.stroke();
   }
   for (const B of r.boundaries) {
     ctx.beginPath();
     B.forEach((p, i) => { const q = S(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
     ctx.closePath();
-    ctx.fillStyle = 'rgba(217,119,6,0.10)'; ctx.fill();
-    ctx.strokeStyle = '#d97706'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = rgba(C.gold, 0.10); ctx.fill();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 1.8; ctx.stroke();
   }
   if (state.reconPoints) {
-    ctx.fillStyle = '#d97706';
+    ctx.fillStyle = C.gold;
     for (const p of r.points) { const q = S(p); ctx.beginPath(); ctx.arc(q[0], q[1], 2, 0, 2 * Math.PI); ctx.fill(); }
   }
   if (state.fit && state.fitShow) {
@@ -565,19 +570,19 @@ function drawInset() {
     ctx.beginPath();
     F.forEach((p, i) => { const q = S(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
     ctx.closePath();
-    ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = C.violet; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = C.bg;
     for (const p of F) { const q = S(p); ctx.beginPath(); ctx.arc(q[0], q[1], 2.6, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); }
   }
   // scale bar: the chart is metric, so lengths are those of the original
   const { step } = niceStep(70 / sc);
   const len = step * sc;
-  ctx.strokeStyle = '#374151'; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = C.text; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(Wc - 10 - len, Hc - 10); ctx.lineTo(Wc - 10, Hc - 10);
   ctx.moveTo(Wc - 10 - len, Hc - 14); ctx.lineTo(Wc - 10 - len, Hc - 6); ctx.moveTo(Wc - 10, Hc - 14); ctx.lineTo(Wc - 10, Hc - 6); ctx.stroke();
-  ctx.fillStyle = '#374151'; ctx.font = '11px -apple-system, "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = C.text; ctx.font = '11px -apple-system, "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(formatTick(step, step), Wc - 10 - len / 2, Hc - 13);
-  ctx.textAlign = 'left'; ctx.fillStyle = '#6b7280';
+  ctx.textAlign = 'left'; ctx.fillStyle = C.muted;
   ctx.fillText(`N = ${r.n_lambda} · ${r.n_points} points`, 8, Hc - 4);
 }
 
@@ -594,9 +599,9 @@ function showReconInfo(r) {
     `${r.n_components > 1 ? `<br>${r.n_components} pieces not connected at this resolution` : ''}` +
     `${r.ambiguous ? `<br><span class="warn">⚠ the local distances do not determine this shape well: ` +
       `${r.n_uncertain} of ${r.n_points} points move by more than half a wavelength when the distances ` +
-      `are perturbed by their typical error (red rings). Thin parts can come out bent or folded; ` +
+      `are perturbed by their typical error (${NAMES.warn} rings). Thin parts can come out bent or folded; ` +
       `more modes may help.</span>` : (r.n_uncertain ? `<br>${r.n_uncertain} point${r.n_uncertain > 1 ? 's' : ''} ` +
-      `poorly determined (red ring${r.n_uncertain > 1 ? 's' : ''})` : '')}<br>` +
+      `poorly determined (${NAMES.warn} ring${r.n_uncertain > 1 ? 's' : ''})` : '')}<br>` +
     `Λ: ${Math.round(Math.sqrt(r.n_entries)).toLocaleString()}² stored entries · ` +
     `${r.time_data.toFixed(1)} s data + ${r.time_reconstruct.toFixed(1)} s reconstruction`;
   $('reconToggles').classList.remove('hidden');
@@ -782,6 +787,48 @@ async function setView3d(on) {
 $('btn2d').onclick = () => setView3d(false);
 $('btn3d').onclick = () => setView3d(true);
 
+// ------------------------------------------------------- help window
+// "How to use" opens in a window of its own, which stays open while the drum is
+// edited and can be moved by its title bar.
+const helpWin = $('helpWin');
+function setHelp(open) {
+  helpWin.classList.toggle('hidden', !open);
+  $('btnHelp').setAttribute('aria-expanded', String(open));
+  $('btnHelp').classList.toggle('active', open);
+  if (open) clampHelp();
+}
+function clampHelp() {
+  const r = helpWin.getBoundingClientRect();
+  const x = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - r.width - 8));
+  const y = Math.min(Math.max(8, r.top), Math.max(8, window.innerHeight - 48));
+  helpWin.style.left = `${x}px`; helpWin.style.top = `${y}px`;
+}
+$('btnHelp').onclick = () => setHelp(helpWin.classList.contains('hidden'));
+$('helpClose').onclick = () => setHelp(false);
+{
+  let grab = null;
+  const head = $('helpHead');
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const r = helpWin.getBoundingClientRect();
+    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    head.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  head.addEventListener('pointermove', (e) => {
+    if (!grab) return;
+    helpWin.style.left = `${e.clientX - grab.dx}px`;
+    helpWin.style.top = `${e.clientY - grab.dy}px`;
+    clampHelp();
+  });
+  const drop = () => { grab = null; };
+  head.addEventListener('pointerup', drop);
+  head.addEventListener('pointercancel', drop);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !helpWin.classList.contains('hidden')) setHelp(false);
+});
+
 // --------------------------------------------------------------- keyboard
 window.addEventListener('keydown', (e) => {
   const tag = (e.target.tagName || '').toLowerCase();
@@ -798,6 +845,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
+  if (!helpWin.classList.contains('hidden')) clampHelp();
   plane.resize();
   if (scene3d) scene3d.resize(window.innerWidth, window.innerHeight);
 });

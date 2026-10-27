@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kac Drum Viewer</title>
+  <title>Kac's Drum</title>
+  <meta name="color-scheme" content="dark">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     {
@@ -22,9 +23,9 @@
 
   <!-- left: polygon and solver controls -->
   <aside id="panel" class="card">
-    <header>
-      <div class="title">Kac Drum Viewer</div>
-      <div class="subtitle">Dirichlet eigenmodes of a polygon</div>
+    <header class="panel-head">
+      <div class="title">Kac's Drum</div>
+      <button id="btnHelp" class="pill" title="Open the instructions" aria-controls="helpWin" aria-expanded="false">How to use</button>
     </header>
 
     <div class="seg" role="tablist" aria-label="View">
@@ -33,11 +34,14 @@
     </div>
 
     <section>
-      <div class="section-title">Polygon</div>
+      <div class="section-title">Set Polygon</div>
       <div class="row">
         <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
         <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
         <button id="btnClear">Clear</button>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="snap"> Snap to grid</label>
       </div>
       <div class="row">
         <select id="preset" title="Load a preset polygon">
@@ -49,13 +53,12 @@
           <option value="hex">Regular hexagon</option>
           <option value="star">Five-pointed star</option>
         </select>
-        <label class="check"><input type="checkbox" id="snap"> Snap</label>
       </div>
       <div id="polyInfo" class="muted small">No vertices yet.</div>
     </section>
 
     <section>
-      <div class="section-title">Solve</div>
+      <div class="section-title">Solve Dirichlet problem</div>
       <div class="row field">
         <label for="nModes">Modes</label>
         <input id="nModes" type="number" min="1" max="400" value="40">
@@ -73,9 +76,15 @@
       <button id="btnEdit" class="wide hidden">Edit polygon</button>
       <div id="engineInfo" class="muted small engine-info">Solver: checking…</div>
     </section>
+  </aside>
 
-    <details id="help">
-      <summary>How to use</summary>
+  <!-- instructions, in a window of their own (movable by its title bar) -->
+  <div id="helpWin" class="card hidden" role="dialog" aria-labelledby="helpTitle">
+    <div id="helpHead" class="win-head">
+      <div id="helpTitle" class="title">How to use</div>
+      <button id="helpClose" class="icon-x" title="Close (Esc)">×</button>
+    </div>
+    <div class="win-body">
       <ul>
         <li><b>Click</b> to add a vertex; the polygon closes itself.</li>
         <li><b>Click an edge</b> to insert a vertex on it.</li>
@@ -85,11 +94,12 @@
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li><b>φ⁴ interaction</b> evolves φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode; the bars show how energy spreads to other modes.</li>
-        <li><b>Reconstruct the drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart.</li>
-        <li><b>Fit a polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the teal outline is the result.</li>
+        <li><b>Reconstruct the drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
+        <li><b>Fit a polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result.</li>
+        <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
       </ul>
-    </details>
-  </aside>
+    </div>
+  </div>
 
   <!-- right: eigenmode list -->
   <aside id="modes" class="card hidden">
