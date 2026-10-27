@@ -14,6 +14,11 @@
 //
 // Time stepping: Strang splitting, exact harmonic rotation of every mode for
 // dt and a nonlinear kick of dt/2 on each side (symplectic; exact when lambda = 0).
+//
+// Timeline: the state at any time t is computed on a fixed grid of steps h from
+// t = 0, with checkpoints every M steps, and one partial step from the last grid
+// point to t. So the state at t is the same whether it is reached by playing or by
+// dragging the time slider, forwards or backwards.
 
 export class Phi4Dynamics {
   constructor(sol) {
@@ -39,6 +44,45 @@ export class Phi4Dynamics {
     this.t = 0;
     this._force();
     this.E0 = this.energy().total;
+    // Fixed step: resolves the fastest mode and the local nonlinear frequency
+    // sqrt(lambda/2)|phi|, with |phi| allowed to grow to 1.5 times its initial peak.
+    const stiff = this.sol.evals[this.k - 1] + 0.5 * Math.abs(lambda) * (1.5 * amp) ** 2;
+    this.h = 0.45 / Math.sqrt(stiff);
+    this.M = 64;
+    this.ckpt = [this._save()];              // states at steps 0, M, 2M, ...
+    this.gridN = 0;                          // the last grid state computed, at step gridN
+    this.gridA = Float64Array.from(this.a);
+    this.gridB = Float64Array.from(this.b);
+  }
+
+  _save() { return { a: Float64Array.from(this.a), b: Float64Array.from(this.b) }; }
+
+  // The state at time T >= 0 (see the timeline note above).
+  seek(T) {
+    T = Math.max(0, T);
+    if (this.lambda === 0) {                 // linear: one exact rotation from t = 0
+      this.a.set(this.ckpt[0].a); this.b.set(this.ckpt[0].b); this._force();
+      this._step(T);
+      this.t = T;
+      return;
+    }
+    const h = this.h, M = this.M;
+    const n = Math.floor(T / h + 1e-9);
+    // start from the latest stored state at or before step n
+    const c = Math.min(Math.floor(n / M), this.ckpt.length - 1);
+    if (this.gridN > n || c * M > this.gridN) {
+      this.gridN = c * M;
+      this.gridA.set(this.ckpt[c].a); this.gridB.set(this.ckpt[c].b);
+    }
+    this.a.set(this.gridA); this.b.set(this.gridB); this._force();
+    for (let s = this.gridN; s < n; s++) {
+      this._step(h);
+      if ((s + 1) % M === 0 && (s + 1) / M === this.ckpt.length) this.ckpt.push(this._save());
+    }
+    this.gridN = n; this.gridA.set(this.a); this.gridB.set(this.b);
+    const tau = T - n * h;                   // partial step to T, for display only
+    if (tau > 1e-12) this._step(tau);
+    this.t = T;
   }
 
   _field() {

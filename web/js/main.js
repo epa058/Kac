@@ -28,7 +28,7 @@ const state = {
   pts: [], undo: [], redo: [], snap: false,
   locked: false, busy: false, view3d: false,
   sol: null, modeData: null,
-  playing: false, t: 0, speed: 1,
+  playing: false, t: 0, speed: 1, tMax: 10, tDrag: false,
   levels: 6, showFill: true, height: 1, wire: false,
   polyVersion: 0,
   // phi^4 interaction
@@ -220,6 +220,7 @@ function showSolution(sol) {
   state.sol = sol;
   state.locked = true;
   state.t = 0;
+  setTMax(10 * 2 * Math.PI / Math.sqrt(sol.evals[0]));   // ten periods of mode 1
   const i = sol.info;
   $('solveInfo').innerHTML =
     `${sol.k} modes · ${sol.n.toLocaleString()} nodes · ${sol.m.toLocaleString()} triangles<br>` +
@@ -234,8 +235,8 @@ function showSolution(sol) {
   state.lambdaRef = nice1(0.05 * 16 * sol.evals[0] * sol.umax[0] * sol.umax[0] / s1);
   updateLambdaLabel();
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
-  $('reconInfo').innerHTML = 'Uses only the eigenvalues ω₁…ω_N and the vertex Λ_ijkl (i, j, k, l ≤ N) at the current λ; ' +
-    'the mesh and eigenfunctions are not passed to the reconstruction.';
+  $('reconInfo').innerHTML = 'Uses only the eigenvalues ω_n and the 4-vertex matrix elements Λ_ijkl at the current λ. ' +
+    'The mesh and eigenfunctions are not passed to the reconstruction.';
   $('reconToggles').classList.add('hidden');
   selectMode(0);
   refreshButtons();
@@ -735,8 +736,10 @@ function baseRate() {
 }
 
 function setPlaying(on) {
+  const was = state.playing;
   state.playing = on && !!state.modeData;
   $('btnPlay').textContent = state.playing ? '❚❚' : '▶';
+  if (was && !state.playing) { updateTime(); updatePhi4Info(); }   // show the state where it stopped
 }
 $('btnPlay').onclick = () => setPlaying(!state.playing);
 $('btnReset').onclick = () => {
@@ -757,7 +760,34 @@ $('height').oninput = (e) => {
 $('wire').onchange = (e) => { state.wire = e.target.checked; if (scene3d) scene3d.setWireframe(state.wire); };
 $('btnFit').onclick = () => { if (scene3d) scene3d.fitCamera(); };
 
-function updateTime() { $('timeVal').textContent = `t = ${state.t.toFixed(3)}`; }
+function updateTime() {
+  $('timeVal').textContent = `t = ${state.t.toFixed(3)}`;
+  if (state.t > state.tMax) setTMax(state.tMax);       // grows the range (doubling)
+  if (!state.tDrag) $('tSlider').value = state.t;
+}
+// Range of the time slider: at least tMax and beyond the current time, doubling as needed.
+function setTMax(T) {
+  state.tMax = T;
+  while (state.t >= state.tMax) state.tMax *= 2;
+  $('tSlider').max = state.tMax;
+}
+// The state at the chosen time; with the phi^4 interaction it is integrated from
+// t = 0 on a fixed grid of steps (dynamics.js), so it does not depend on how t was reached.
+function goToTime(T) {
+  state.t = Math.max(0, T);
+  if (state.phi4 && state.dyn) { state.dyn.seek(state.t); updatePhi4Info(); }
+  updateTime();
+  refreshDisplays();
+}
+$('tSlider').addEventListener('pointerdown', () => { state.tDrag = true; setPlaying(false); });
+$('tSlider').addEventListener('input', (e) => { setPlaying(false); goToTime(parseFloat(e.target.value)); });
+$('tSlider').addEventListener('change', (e) => {
+  state.tDrag = false;
+  // released at the right end: extend the range so that later times can be reached
+  if (parseFloat(e.target.value) >= 0.999 * state.tMax) setTMax(2 * state.tMax);
+  updateTime();
+});
+window.addEventListener('pointerup', () => { if (state.tDrag) { state.tDrag = false; updateTime(); } });
 
 // --------------------------------------------------------------- 2D / 3D
 async function setView3d(on) {
@@ -855,12 +885,10 @@ function frame(now) {
   last = now;
   if (state.playing && state.modeData) {
     const dts = dt * baseRate() * state.speed;
+    state.t += dts;
     if (state.phi4 && state.dyn) {
-      state.dyn.advance(dts);
-      state.t = state.dyn.t;
+      state.dyn.seek(state.t);
       if (++infoTick % 6 === 0) updatePhi4Info();
-    } else {
-      state.t += dts;
     }
     updateTime();
     refreshDisplays();

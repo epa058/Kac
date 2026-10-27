@@ -152,14 +152,16 @@ export class Scene3D {
     const D = Math.max(xmax - xmin, ymax - ymin, 1e-9);
     this.D = D;
 
-    // Grid: a square centred on the origin, reaching the same distance in all four
-    // directions, large enough to hold the polygon with some margin.
+    // Grid: a square centred on the polygon (the centre of its bounding box), reaching
+    // the same distance in all four directions: half its size plus a margin of 0.35 D,
+    // rounded up to a whole number of labelled steps.
     const pad = 0.35 * D;
-    const reach = Math.max(Math.abs(xmin), Math.abs(xmax), Math.abs(ymin), Math.abs(ymax)) + pad;
+    const cx = (xmin + xmax) / 2, cy = (ymin + ymax) / 2;
+    const reach = D / 2 + pad;
     const { step: major, mant } = niceStep(2 * reach / 10);
     const minor = major / (mant === 2 ? 4 : 5);
     const R = Math.ceil(reach / major) * major;
-    const gx0 = -R, gx1 = R, gy0 = -R, gy1 = R;
+    const gx0 = cx - R, gx1 = cx + R, gy0 = cy - R, gy1 = cy + R;
     const zg = -1e-4 * D;
     // Each line is split into the part outside the drum (drawn normally) and the part
     // inside it (faint, so that the membrane is not covered by the grid).
@@ -174,10 +176,12 @@ export class Scene3D {
       i.forEach((iv) => put(inn[kind], iv));
     };
     const sub = Math.round(major / minor);
-    for (let k = Math.round(gx0 / minor); k <= Math.round(gx1 / minor); k++) {
+    // lines at whole multiples of the minor step inside the square; the axes x = 0 and
+    // y = 0 are drawn where they cross it
+    for (let k = Math.ceil(gx0 / minor - 1e-9); k <= Math.floor(gx1 / minor + 1e-9); k++) {
       addLine(k === 0 ? 'axis' : k % sub === 0 ? 'major' : 'minor', 0, k * minor, gy0, gy1);
     }
-    for (let k = Math.round(gy0 / minor); k <= Math.round(gy1 / minor); k++) {
+    for (let k = Math.ceil(gy0 / minor - 1e-9); k <= Math.floor(gy1 / minor + 1e-9); k++) {
       addLine(k === 0 ? 'axis' : k % sub === 0 ? 'major' : 'minor', 1, k * minor, gx0, gx1);
     }
     const seg = (arr, color, opacity = 1) => {
@@ -202,14 +206,16 @@ export class Scene3D {
       if (pts.length >= 3 && insidePolygon(pts, x, y)) sp.material.opacity = INSIDE_LABEL_OPACITY;
       this.gridGroup.add(sp);
     };
-    for (let k = Math.round(gx0 / major); k <= Math.round(gx1 / major); k++) {
-      if (k !== 0) label(formatTick(k * major, major), k * major, -lh * 1.1);
+    // along the axes if they cross the square, otherwise along its lower and left edges
+    const yRow = gy0 <= 0 && 0 <= gy1 ? 0 : gy0, xCol = gx0 <= 0 && 0 <= gx1 ? 0 : gx0;
+    for (let k = Math.ceil(gx0 / major - 1e-9); k <= Math.floor(gx1 / major + 1e-9); k++) {
+      if (k !== 0 || yRow !== 0) label(formatTick(k * major, major), k * major, yRow - lh * 1.1);
     }
-    for (let k = Math.round(gy0 / major); k <= Math.round(gy1 / major); k++) {
-      if (k !== 0) label(formatTick(k * major, major), -lh * 1.6, k * major);
+    for (let k = Math.ceil(gy0 / major - 1e-9); k <= Math.floor(gy1 / major + 1e-9); k++) {
+      if (k !== 0 || xCol !== 0) label(formatTick(k * major, major), xCol - lh * 1.6, k * major);
     }
-    const sx = textSprite('x', lh * 1.3, C.text); sx.position.set(gx1 + lh, 0, 0); this.gridGroup.add(sx);
-    const sy = textSprite('y', lh * 1.3, C.text); sy.position.set(0, gy1 + lh, 0); this.gridGroup.add(sy);
+    const sx = textSprite('x', lh * 1.3, C.text); sx.position.set(gx1 + lh, yRow, 0); this.gridGroup.add(sx);
+    const sy = textSprite('y', lh * 1.3, C.text); sy.position.set(xCol, gy1 + lh, 0); this.gridGroup.add(sy);
 
     // polygon: light fill on the plane and outline
     if (pts.length >= 2) {

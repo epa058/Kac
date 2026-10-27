@@ -110,7 +110,7 @@
     </header>
     <div id="modeList" tabindex="0"></div>
     <div id="reconBox">
-      <div class="section-title">Reconstruct from (ω, Λ)</div>
+      <div class="section-title">Reconstruct shape from <span class="math">(ω, Λ)</span></div>
       <div class="row field">
         <label for="nLambda">Modes</label>
         <select id="nLambda" title="Number N of modes whose eigenvalues and vertex Λ_ijkl (i,j,k,l ≤ N) are used">
@@ -147,34 +147,21 @@
     </div>
   </aside>
 
-  <!-- bottom: display and time controls -->
+  <!-- bottom: time, display settings, then the phi^4 interaction -->
   <div id="player" class="card hidden">
     <div id="modeLabel" class="mode-label"></div>
-    <div class="player-row">
+    <div class="player-row time-row">
       <button id="btnPlay" class="primary icon" title="Play / pause (space)">▶</button>
-      <button id="btnReset" title="Reset t = 0">t = 0</button>
+      <button id="btnReset" title="Back to t = 0">t = 0</button>
+      <input id="tSlider" class="time-slider" type="range" min="0" max="10" step="any" value="0"
+             title="Time t: drag to any time; drag to the right end to extend the range" aria-label="Time t">
+      <span id="timeVal" class="mono">t = 0.000</span>
+    </div>
+    <div class="player-row">
       <label class="slider">Speed
         <input id="speed" type="range" min="-2.3" max="1.6" step="0.01" value="0">
         <span id="speedVal">1.0×</span>
       </label>
-      <span id="timeVal" class="mono">t = 0.000</span>
-    </div>
-    <div class="player-row phi4-row">
-      <label class="check" title="Evolve with the cubic term of a phi^4 theory"><input type="checkbox" id="phi4"> φ⁴ interaction</label>
-      <label class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in Λ_ijkl">λ
-        <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
-        <span id="lambdaVal" class="wide-val">1</span>
-      </label>
-      <label class="slider" title="Peak displacement of the initial mode">Amplitude
-        <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
-        <span id="ampVal">1.00</span>
-      </label>
-    </div>
-    <div id="phi4Panel" class="phi4-panel hidden">
-      <div id="phi4Info" class="small muted"></div>
-      <div class="bars-wrap"><canvas id="energyBars" width="300" height="44"></canvas><span class="small muted">energy per mode (√ scale)</span></div>
-    </div>
-    <div class="player-row">
       <span class="only2d">
         <label class="slider">Levels
           <input id="levels" type="range" min="0" max="20" step="1" value="6">
@@ -190,6 +177,21 @@
         <label class="check"><input type="checkbox" id="wire"> Mesh lines</label>
         <button id="btnFit" title="Reset camera">Reset view</button>
       </span>
+    </div>
+    <div class="player-row phi4-row">
+      <label class="check" title="Evolve with the cubic term of a phi^4 theory"><input type="checkbox" id="phi4"> φ⁴ interaction</label>
+      <label class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in Λ_ijkl">λ
+        <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
+        <span id="lambdaVal" class="wide-val">1</span>
+      </label>
+      <label class="slider" title="Peak displacement of the initial mode">Amplitude
+        <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
+        <span id="ampVal">1.00</span>
+      </label>
+    </div>
+    <div id="phi4Panel" class="phi4-panel hidden">
+      <div id="phi4Info" class="small muted"></div>
+      <div class="bars-wrap"><canvas id="energyBars" width="300" height="44"></canvas><span class="small muted">energy per mode (√ scale)</span></div>
     </div>
   </div>
 
