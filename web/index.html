@@ -73,7 +73,7 @@
         </select>
       </div>
       <button id="btnContinue" class="primary wide" disabled>Continue</button>
-      <button id="btnEdit" class="wide hidden">Edit polygon</button>
+      <button id="btnEdit" class="primary wide hidden">Edit polygon</button>
       <div id="engineInfo" class="muted small engine-info">Solver: checking…</div>
     </section>
   </aside>
@@ -91,11 +91,11 @@
         <li><b>Drag</b> a vertex or an edge to move it. Moves that would make the boundary cross itself are refused.</li>
         <li><b>Right-click</b> a vertex to delete it.</li>
         <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
-        <li><b>Continue</b> under <i>Solve Dirichlet problem</i> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
+        <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li><b>φ⁴ interaction</b> evolves φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode; the bars show how energy spreads to other modes.</li>
-        <li><b>Continue</b> under <i>Reconstruct shape from (ω, Λ)</i> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
-        <li><b>Fit a polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result.</li>
+        <li><b>Reconstruct drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
+        <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
       </ul>
     </div>
@@ -121,7 +121,7 @@
         </select>
       </div>
       <div id="nLambdaWarn" class="small warn n-warn hidden">⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.</div>
-      <button id="btnRecon" class="primary wide" title="Reconstruct the shape of the drum from (ω, Λ) alone">Continue</button>
+      <button id="btnRecon" class="primary wide" title="Reconstruct the shape of the drum from (ω, Λ) alone">Reconstruct drum</button>
       <div id="reconInfo" class="small muted recon-info"></div>
       <div id="reconToggles" class="row hidden">
         <label class="check"><input type="checkbox" id="showRecon" checked> Show</label>
@@ -132,14 +132,17 @@
       <div id="fitBox" class="hidden">
         <div class="section-title fit-title">Best-fit polygon</div>
         <div class="small muted fit-note">Assume the drum is a polygon and fit its vertices to the same data.</div>
-        <div id="fitWarn" class="small warn n-warn hidden">⚠ In the browser the fit can take many minutes. It is much faster run locally with Python (python serve.py).</div>
+        <div id="fitWarn" class="small warn n-warn hidden">⚠ The fit can take several minutes in the browser. It is much faster when run locally with Python (python serve.py).</div>
         <div class="row field">
-          <label for="fitVertices">Vertices</label>
-          <select id="fitVertices" title="Number of vertices: chosen from the data, or fixed as an explicit assumption">
+          <label for="fitMode">Vertices</label>
+          <select id="fitMode" title="Number of vertices: chosen from the data, or fixed as an explicit assumption">
             <option value="auto" selected>from the data</option>
+            <option value="fixed">assume</option>
           </select>
+          <input id="fitV" class="fit-v hidden" type="number" min="3" max="30" step="1" value="6" aria-label="Assumed number of vertices">
         </div>
-        <button id="btnFitPoly" class="wide">Fit a polygon</button>
+        <div id="fitVHint" class="small muted fit-hint hidden"></div>
+        <button id="btnFitPoly" class="primary wide">Fit polygon</button>
         <div id="fitInfo" class="small muted recon-info"></div>
         <div id="fitToggles" class="row hidden">
           <label class="check"><input type="checkbox" id="showFit" checked> Show the fitted polygon</label>

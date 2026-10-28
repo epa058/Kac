@@ -3,9 +3,10 @@
 //
 //   aqua    the polygon being edited, the accent of the controls, u < 0
 //   orange  u > 0
-//   gold    the reconstruction from (omega, Lambda): dashed boundary and its points
+//   gold    the reconstruction from (omega, Lambda): dashed boundary and its points;
+//           also the colour of cautions (⚠) in the panels
 //   violet  the best-fit polygon
-//   pink    warnings: refused moves, poorly determined points, errors
+//   pink    errors, refused moves, poorly determined points
 //   white   the fixed polygon once the modes are computed, nodal lines
 
 export const C = {

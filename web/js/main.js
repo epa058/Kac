@@ -596,28 +596,41 @@ function drawInset() {
   ctx.moveTo(Wc - 10 - len, Hc - 14); ctx.lineTo(Wc - 10 - len, Hc - 6); ctx.moveTo(Wc - 10, Hc - 14); ctx.lineTo(Wc - 10, Hc - 6); ctx.stroke();
   ctx.fillStyle = C.text; ctx.font = '11px -apple-system, "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(formatTick(step, step), Wc - 10 - len / 2, Hc - 13);
-  ctx.textAlign = 'left'; ctx.fillStyle = C.muted;
-  ctx.fillText(`N = ${r.n_lambda} · ${r.n_points} points`, 8, Hc - 4);
 }
 
 function showReconInfo(r) {
   const diam = r.diameter;
+  const row = resultRow;
+  const notes = [];
+  if (r.n_components > 1) notes.push(`${r.n_components} pieces not connected at this resolution`);
+  if (r.ambiguous) {
+    notes.push(`<span class="warn">⚠ The local distances do not determine this shape well: ${r.n_uncertain} of ` +
+      `${r.n_points} points move by more than half a wavelength when the distances are perturbed by their ` +
+      `typical error (${NAMES.warn} rings). Thin parts can come out bent or folded; more modes may help.</span>`);
+  } else if (r.n_uncertain) {
+    notes.push(`${r.n_uncertain} point${r.n_uncertain > 1 ? 's' : ''} poorly determined ` +
+      `(${NAMES.warn} ring${r.n_uncertain > 1 ? 's' : ''})`);
+  }
   $('reconInfo').innerHTML =
-    `<span class="swatch"></span>reconstructed boundary, superposed on the original by the best rigid motion ` +
-    `for comparison<br>` +
-    `<b>reconstructed λ = ${fmt(r.coupling_estimate, 5)}</b> (original λ = ${fmt(r.coupling, 5)})<br>` +
-    `${r.n_points} points from N = ${r.n_lambda} modes · resolution 2π/√ω_N = ${fmt(r.resolution, 3)}<br>` +
-    `error vs original: Hausdorff ${fmt(r.hausdorff / diam, 2)} × diameter ` +
-    `(${fmt(r.hausdorff / r.resolution, 2)} × resolution), mean ${fmt(r.mean_distance / diam, 2)} × diameter` +
-    `${r.n_components > 1 ? `<br>${r.n_components} pieces not connected at this resolution` : ''}` +
-    `${r.ambiguous ? `<br><span class="warn">⚠ the local distances do not determine this shape well: ` +
-      `${r.n_uncertain} of ${r.n_points} points move by more than half a wavelength when the distances ` +
-      `are perturbed by their typical error (${NAMES.warn} rings). Thin parts can come out bent or folded; ` +
-      `more modes may help.</span>` : (r.n_uncertain ? `<br>${r.n_uncertain} point${r.n_uncertain > 1 ? 's' : ''} ` +
-      `poorly determined (${NAMES.warn} ring${r.n_uncertain > 1 ? 's' : ''})` : '')}<br>` +
-    `computed in: ${r.time_data.toFixed(1)} s data + ${r.time_reconstruct.toFixed(1)} s reconstruction`;
+    `<div class="section-title results-title">Results</div>` +
+    `<div class="legend"><span class="swatch"></span>reconstructed boundary, superposed on the original ` +
+    `by the best rigid motion for comparison</div>` +
+    `<div class="results">` +
+    row('reconstructed λ', `<b>${fmt(r.coupling_estimate, 5)}</b>`) +
+    row('original λ', fmt(r.coupling, 5)) +
+    row('modes', `N = ${r.n_lambda}`, true) +
+    row('points', `${r.n_points}`) +
+    row('resolution', `2π/√ω_N = ${fmt(r.resolution, 3)}`) +
+    row('Hausdorff error', `${ofDiam(r.hausdorff / diam)}<br>` +
+      `= ${fmt(r.hausdorff / r.resolution, 2)} × resolution`, true) +
+    row('mean error', ofDiam(r.mean_distance / diam)) +
+    row('data calculation time', `${r.time_data.toFixed(1)} s`, true) +
+    row('reconstruction time', `${r.time_reconstruct.toFixed(1)} s`) +
+    `</div>` +
+    notes.map((n) => `<div class="results-note">${n}</div>`).join('');
   $('reconToggles').classList.remove('hidden');
   $('fitBox').classList.remove('hidden');
+  updateFitVertices();
 }
 
 // ------------------------------------------------------- best-fit polygon
@@ -628,6 +641,19 @@ function clearFit() {
   $('fitBox').classList.add('hidden');
 }
 
+// A fraction of the diameter as a percentage: 13%, 3.5%, 0.009%, or 5.0·10⁻⁴% for tiny values.
+function pctOfDiam(x) {
+  const v = 100 * x;
+  return `${v >= 0.001 ? fmt(v, 2) : fmtE(v)}%`;
+}
+const DIAM_TIP = 'drum diameter: the largest distance between two points of the original drum';
+const ofDiam = (x) => `${pctOfDiam(x)} of <span class="tip" title="${DIAM_TIP}">drum diameter</span>`;
+// one line of a results list, "label: value" (continuation lines are indented);
+// sep starts a new group with a little space above it
+function resultRow(label, value, sep = false, tip = '') {
+  const l = tip ? `<span class="tip" title="${tip}">${label}</span>` : label;
+  return `<div class="r${sep ? ' sep' : ''}"><span class="k">${l}:</span> ${value}</div>`;
+}
 function fmtE(x) {
   if (x === null || x === undefined || !isFinite(x)) return '–';
   const e = x.toExponential(1).replace('e-', '·10⁻').replace('e+', '·10');
@@ -636,36 +662,50 @@ function fmtE(x) {
 
 function showFitInfo(f) {
   const tried = Object.entries(f.trials).map(([v, t]) => `${v}${t.consistent ? ' ✓' : ' ✗'}`).join(', ');
-  const rel = (x) => (x < 0.01 ? fmtE(x) : fmt(x, 2));
-  const lam = state.recon ? ` (original λ = ${fmt(state.recon.coupling, 5)})` : '';
-  const vtx = f.n_vertices === f.n_vertices_original
-    ? `, vertices within ${rel(f.vertex_error / f.diameter)} × diameter`
-    : ` (the original has ${f.n_vertices_original} vertices)`;
   // the numbers behind the verdict, on hover
   const details = `${f.vertices_fixed ? 'number of vertices assumed' : `vertex counts tried: ${tried}`}\n` +
     `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, Λ_nnmm ${fmtE(f.vertex_mismatch)}\n` +
     `model accuracy: eigenvalues ${fmtE(f.accuracy_eigenvalues)}, Λ_nnmm ${fmtE(f.accuracy_vertex)}\n` +
     `data used: ${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm`;
+  const verdict = f.consistent
+    ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
+    : `<span class="verdict-bad">✗ ${f.vertices_fixed ? `no ${f.n_vertices}-gon fits the data`
+        : `no polygon fitting the data was found (tried ${Object.keys(f.trials).join(', ')} vertices)`}</span>` +
+      (state.recon && state.recon.ambiguous
+        ? `<br>the reconstruction it starts from is not determined by the data here (see the warning above), so the fit has no reliable start`
+        : `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`);
+  const vertexError = f.n_vertices === f.n_vertices_original
+    ? ofDiam(f.vertex_error / f.diameter)
+    : `– (the original has ${f.n_vertices_original} vertices)`;
   $('fitInfo').innerHTML =
-    `<span class="swatch fit"></span>best-fit polygon, superposed on the original by its best rigid motion<br>` +
-    `<b>${f.n_vertices} vertices</b>, ${f.vertices_fixed ? 'assumed' : 'chosen from the data'}<br>` +
-    `<span title="${details}">` +
-    (f.consistent ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
-                  : `<span class="verdict-bad">✗ ${f.vertices_fixed ? `no ${f.n_vertices}-gon fits the data`
-                      : `no polygon fitting the data was found (tried ${Object.keys(f.trials).join(', ')} vertices)`}</span>` +
-                    (state.recon && state.recon.ambiguous
-                      ? `<br>the reconstruction it starts from is not determined by the data here (see the warning above), so the fit has no reliable start`
-                      : `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`)) +
-    '</span><br>' +
-    `<b>fitted λ = ${f.coupling_fit.toFixed(4)}</b>${lam}<br>` +
-    `error vs original: Hausdorff ${rel(f.hausdorff / f.diameter)} × diameter${vtx}<br>` +
-    `computed in: ${f.time.toFixed(1)} s`;
+    `<div class="section-title results-title">Results</div>` +
+    `<div class="legend"><span class="swatch fit"></span>best-fit polygon, superposed on the original ` +
+    `by its best rigid motion</div>` +
+    `<div class="results">` +
+    resultRow('vertices', `${f.n_vertices}, ${f.vertices_fixed ? 'assumed' : 'chosen from the data'}`) +
+    `<div class="r"><span title="${details}">${verdict}</span></div>` +
+    resultRow('fitted λ', `<b>${f.coupling_fit.toFixed(4)}</b>`, true) +
+    resultRow('Hausdorff error', ofDiam(f.hausdorff / f.diameter), true) +
+    resultRow('vertex error', vertexError, false,
+      'largest distance from a fitted vertex to the nearest vertex of the original') +
+    resultRow('computed in', `${f.time.toFixed(1)} s`, true) +
+    `</div>`;
   $('fitToggles').classList.remove('hidden');
 }
 
 $('btnFitPoly').onclick = async () => {
   const r = state.recon;
   if (!r || state.busy) return;
+  let nv = 'auto';
+  if ($('fitMode').value === 'fixed') {
+    const vmax = maxFitVertices();
+    nv = parseInt($('fitV').value, 10);
+    if (!Number.isInteger(nv) || nv < 3 || nv > vmax) {
+      app.toast(`Enter a number of vertices from 3 to ${vmax}.`, true);
+      $('fitV').focus();
+      return;
+    }
+  }
   state.busy = true; refreshButtons();
   $('btnFitPoly').disabled = true;
   $('busy').classList.remove('hidden');
@@ -673,10 +713,10 @@ $('btnFitPoly').onclick = async () => {
   try {
     const eng = await enginePromise;
     await new Promise((res) => setTimeout(res, 30));
-    const v = $('fitVertices').value;
-    const res = await eng.fitPolygon({ recon_id: r.recon_id, n_vertices: v === 'auto' ? 'auto' : parseInt(v, 10) });
+    const res = await eng.fitPolygon({ recon_id: r.recon_id, n_vertices: nv });
     if (state.recon !== r) return;            // the drum changed meanwhile
     state.fit = res;
+    if ($('fitMode').value === 'auto') $('fitV').value = res.n_vertices;   // the next assumption starts from it
     state.fitShow = res.consistent;            // a polygon that does not fit is not drawn unless asked for
     $('showFit').checked = res.consistent;
     state.reconAnim = null;
@@ -695,11 +735,25 @@ $('btnFitPoly').onclick = async () => {
   }
 };
 $('showFit').onchange = (e) => { state.fitShow = e.target.checked; applyRecon(); };
-for (let v = 3; v <= 14; v++) {
-  const o = document.createElement('option');
-  o.value = String(v); o.textContent = `${v} (assumed)`;
-  $('fitVertices').appendChild(o);
+// Assumed number of vertices: any V from 3 up to what the data can determine. The fit
+// matches the lowest min(N, 60) eigenvalues, and a V-gon has 2V - 3 shape parameters
+// (the eigenvalues do not see position or orientation), so V <= (min(N, 60) + 3) / 2,
+// and at most 30 (the limit of the solver).
+function maxFitVertices() {
+  const N = state.recon ? state.recon.n_lambda : 60;
+  return Math.min(30, Math.floor((Math.min(N, 60) + 3) / 2));
 }
+function updateFitVertices() {
+  const fixed = $('fitMode').value === 'fixed';
+  const vmax = maxFitVertices();
+  $('fitV').max = vmax;
+  $('fitV').classList.toggle('hidden', !fixed);
+  $('fitVHint').classList.toggle('hidden', !fixed);
+  const N = state.recon ? state.recon.n_lambda : null;
+  $('fitVHint').textContent = `any number from 3 to ${vmax}` + (N ? ` for N = ${N}` : '') +
+    (vmax < 30 ? '; more modes allow more vertices' : '');
+}
+$('fitMode').addEventListener('change', updateFitVertices);
 
 $('btnRecon').onclick = async () => {
   if (!state.sol || state.busy || !state.solveParams) return;

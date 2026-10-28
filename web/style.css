@@ -1,6 +1,7 @@
 /* Dark theme. The same colours are used on the canvases (js/theme.js):
-   aqua = accent, editing and u < 0; orange = u > 0; gold = reconstruction;
-   violet = best-fit polygon; pink = warnings and errors. */
+   aqua = accent, editing and u < 0; orange = u > 0; gold = reconstruction and
+   cautions (⚠); violet = best-fit polygon; pink = errors, refused moves and
+   poorly determined points. */
 :root {
   color-scheme: dark;
   --bg: #0a0e16;
@@ -137,14 +138,26 @@ label.slider span { min-width: 34px; font-variant-numeric: tabular-nums; color: 
 .n-warn { margin: -2px 0 8px; line-height: 1.4; }
 .recon-info b { color: var(--ink); font-weight: 600; }
 .recon-info span[title] { cursor: help; }
+/* results of a reconstruction: one "label: value" line each, continuation lines indented */
+.results-title { margin: 4px 0 6px; }
+.legend { line-height: 1.4; margin-bottom: 6px; }
+.results { margin: 0 0 6px; }
+.results .r { padding-left: 1em; text-indent: -1em; line-height: 1.45; color: var(--ink); font-variant-numeric: tabular-nums; }
+.results .r .k { color: var(--muted); }
+.results .r.sep { margin-top: 7px; }
+.results .tip { white-space: nowrap; }   /* keep "drum diameter" on one line */
+.tip { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+.results-note { margin-top: 4px; line-height: 1.4; }
 .swatch { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--gold); vertical-align: middle; margin-right: 4px; }
 .swatch.fit { border-top: 2px dotted var(--violet); }
 #fitBox { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .fit-note { margin: -2px 0 8px; line-height: 1.4; }
 #fitBox .row.field select { flex: 1; }
+#fitBox .row.field input.fit-v { flex: 0 0 64px; }
+.fit-hint { margin: -4px 0 8px 58px; line-height: 1.35; }
 .verdict-ok { color: var(--aqua); font-weight: 600; }
 .verdict-bad { color: var(--pink); font-weight: 600; }
-.warn { color: var(--pink); }
+.warn { color: var(--gold); }            /* cautions (⚠); errors stay pink */
 .phi4-panel { margin-top: 6px; }
 .phi4-panel .small { line-height: 1.45; }
 .bars-wrap { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; }
