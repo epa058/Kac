@@ -427,7 +427,9 @@ function drawEnergyBars(E) {
 
 $('phi4').onchange = (e) => {
   state.phi4 = e.target.checked && !!state.dyn;
+  e.target.checked = state.phi4;   // keep the switch showing what is actually running
   $('amp').disabled = !state.phi4;
+  $('ampLabel').classList.toggle('disabled', !state.phi4);
   $('phi4Panel').classList.toggle('hidden', !state.phi4);
   if (state.modeData) selectMode(state.modeData.j);
 };

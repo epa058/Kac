@@ -93,7 +93,7 @@
         <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
-        <li><b>φ⁴ interaction</b> evolves φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode; the bars show how energy spreads to other modes.</li>
+        <li>Switch on <b>φ⁴ interaction</b> to evolve φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode, starting at amplitude A; the bars show how energy spreads to other modes.</li>
         <li><b>Reconstruct drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
         <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
@@ -183,12 +183,19 @@
       </span>
     </div>
     <div class="player-row phi4-row">
-      <label class="check" title="Evolve with the cubic term of a phi^4 theory"><input type="checkbox" id="phi4"> φ⁴ interaction</label>
-      <label class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in Λ_ijkl">λ
+      <label class="switch" title="Turn on to evolve with the cubic term of a φ⁴ theory">
+        <input type="checkbox" id="phi4" role="switch">
+        <span class="switch-track" aria-hidden="true"></span>
+        φ⁴ interaction
+        <span class="switch-state" aria-hidden="true"></span>
+      </label>
+    </div>
+    <div class="player-row phi4-params">
+      <label class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in Λ_ijkl">Coupling constant strength (λ)
         <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
         <span id="lambdaVal" class="wide-val">1</span>
       </label>
-      <label class="slider" title="Peak displacement of the initial mode">Amplitude
+      <label id="ampLabel" class="slider disabled" title="Peak displacement of the initial mode (turn on φ⁴ interaction to set it)">Initial amplitude (A)
         <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
         <span id="ampVal">1.00</span>
       </label>
