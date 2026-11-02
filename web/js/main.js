@@ -168,14 +168,32 @@ const enginePromise = createEngine(onEngineStatus).then((e) => {
   updateNWarning();
   return e;
 });
-// Warning under the reconstruction's N selector: large N is slow only when Python runs
-// in the browser (with the local server, N = 100 takes a few seconds).
+// Number of modes N for the reconstruction: any whole number in [N_MIN, N_MAX] (the
+// server clamps to the same range).
+const N_MIN = 10, N_MAX = 200;
+function readN() {
+  const v = $('nLambda').value.trim();
+  const N = Number(v);
+  return v !== '' && Number.isInteger(N) && N >= N_MIN && N <= N_MAX ? N : null;
+}
+// Warning under the reconstruction's N field: large N is slow only when Python runs in
+// the browser (with the local server, N = 100 takes a few seconds). Lambda_ijkl alone
+// holds (N(N+1)/2)^2 numbers, so above N = 120 the browser may also run out of memory.
 function updateNWarning() {
   const N = parseInt($('nLambda').value, 10);
   const browser = !!engine && engine.kind === 'pyodide';
-  $('nLambdaWarn').classList.toggle('hidden', !(N >= 80 && browser));
+  const show = N >= 80 && browser;
+  $('nLambdaWarn').classList.toggle('hidden', !show);
+  if (show) {
+    const P = N * (N + 1) / 2, mb = P * P * 8 / 1e6;
+    const size = mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+    $('nLambdaWarn').textContent = '⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.' +
+      (N > 120 ? ` Above N = 120 it can take much longer, and the browser may run out of memory (Λ_ijkl alone takes ${size}); ` +
+        'large N runs better on the local server (python serve.py).' : '');
+  }
   $('fitWarn').classList.toggle('hidden', !browser);      // the polygon fit solves the drum many times
 }
+$('nLambda').addEventListener('input', updateNWarning);
 $('nLambda').addEventListener('change', updateNWarning);
 
 $('btnContinue').onclick = async () => {
@@ -761,7 +779,12 @@ $('fitMode').addEventListener('change', updateFitVertices);
 
 $('btnRecon').onclick = async () => {
   if (!state.sol || state.busy || !state.solveParams) return;
-  const N = parseInt($('nLambda').value, 10);
+  const N = readN();
+  if (N === null) {
+    app.toast(`Enter a number of modes from ${N_MIN} to ${N_MAX}.`, true);
+    $('nLambda').focus();
+    return;
+  }
   state.busy = true; refreshButtons();
   $('btnRecon').disabled = true;
   $('busy').classList.remove('hidden');

@@ -658,7 +658,7 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     t0 = time.perf_counter()
     vertices = payload.get("vertices", [])
     target = int(payload.get("target_nodes", 4000))
-    n_lam = int(max(10, min(int(payload.get("n_lambda", 60)), 150)))
+    n_lam = int(max(10, min(int(payload.get("n_lambda", 60)), 200)))
     coupling = float(payload.get("coupling", 1.0))
     if not coupling > 0:
         raise PolygonError("the coupling lambda must be positive")

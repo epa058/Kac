@@ -113,13 +113,10 @@
       <div class="section-title">Reconstruct shape from <span class="math">(ω, Λ)</span></div>
       <div class="row field">
         <label for="nLambda">Modes</label>
-        <select id="nLambda" title="Number N of modes whose eigenvalues and vertex Λ_ijkl (i,j,k,l ≤ N) are used">
-          <option value="40">N = 40</option>
-          <option value="60" selected>N = 60</option>
-          <option value="80">N = 80</option>
-          <option value="100">N = 100</option>
-        </select>
+        <input id="nLambda" type="number" min="10" max="200" step="1" value="60"
+               title="Number N of modes whose eigenvalues and vertex Λ_ijkl (i,j,k,l ≤ N) are used">
       </div>
+      <div class="small muted fit-hint">any number from 10 to 200</div>
       <div id="nLambdaWarn" class="small warn n-warn hidden">⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.</div>
       <button id="btnRecon" class="primary wide" title="Reconstruct the shape of the drum from (ω, Λ) alone">Reconstruct drum</button>
       <div id="reconInfo" class="small muted recon-info"></div>
