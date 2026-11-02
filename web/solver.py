@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import math
+import sys
 import time
 
 import numpy as np
@@ -296,21 +297,22 @@ def mesh_polygon(P: np.ndarray, target_nodes: int = 4000, smooth_iters: int = 6)
 
     tri = _inside_triangles(p, Delaunay(p).simplices, P, h, nb)
 
-    # Laplacian smoothing of the interior nodes, with re-triangulation
+    # Laplacian smoothing of the interior nodes. The nodes start on a regular lattice
+    # and move by a fraction of h, so the neighbours of the first triangulation are
+    # kept for all passes and the triangulation is rebuilt once, at the end (rebuilding
+    # it after every pass gave equally good meshes at 3-4 times the cost).
+    n = len(p)
+    e = _edges_of(tri)
+    Adj = sp.coo_matrix((np.ones(2 * len(e)),
+                         (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])),
+                        shape=(n, n)).tocsr()
+    deg = np.asarray(Adj.sum(axis=1)).ravel()
+    idx = np.flatnonzero((np.arange(n) >= nb) & (deg > 0))
     for _ in range(smooth_iters):
-        n = len(p)
-        e = _edges_of(tri)
-        Adj = sp.coo_matrix((np.ones(2 * len(e)),
-                             (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])),
-                            shape=(n, n)).tocsr()
-        deg = np.asarray(Adj.sum(axis=1)).ravel()
-        movable = np.arange(n) >= nb
-        movable &= deg > 0
-        newp = p.copy()
-        newp[movable] = (Adj @ p)[movable] / deg[movable, None]
-        ok = signed_distance(newp[movable], P) < -0.25 * h
-        idx = np.flatnonzero(movable)
-        p[idx[ok]] = newp[idx[ok]]
+        newp = (Adj @ p)[idx] / deg[idx, None]
+        ok = signed_distance(newp, P) < -0.25 * h
+        p[idx[ok]] = newp[ok]
+    if smooth_iters:
         tri = _inside_triangles(p, Delaunay(p).simplices, P, h, nb)
 
     # orient triangles counter-clockwise
@@ -426,6 +428,17 @@ def _lowest_eigenpairs(Kf, Mf, k: int):
     if nf <= 600:
         w, V = scipy.linalg.eigh(Kf.toarray(), Mf.toarray())
         return w[:k], V[:, :k], "dense LAPACK"
+    # The compiled solver (kac_core: WebAssembly in the browser, a shared library
+    # natively), if it is there; otherwise scipy as before.
+    try:
+        import kac_core
+        r = kac_core.lowest_eigenpairs(Kf, Mf, k)
+        if r is not None:
+            return r[0], r[1], f"C++ shift-invert Lanczos ({kac_core.backend})"
+    except ImportError:
+        pass
+    except Exception as err:                              # fall back to scipy
+        print(f"kac_core eigensolver failed ({err}); using scipy", file=sys.stderr)
     try:
         if eigsh is None:
             raise ImportError("ARPACK not available")
@@ -633,6 +646,15 @@ def reconstruct_payload(payload: dict) -> dict:
     is reported separately.
     """
     import reconstruct as rc
+    return rc._run_sync(reconstruct_payload_async(payload))
+
+
+async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
+    """reconstruct_payload, with the large matrix steps (Lambda, C @ Omega, the power
+    iteration) done by ops: reconstruct.LocalOps (numpy, the default) or, in the
+    browser, kac_core.PoolOps (a pool of Web Workers). Same result either way."""
+    import reconstruct as rc
+    ops = ops or rc.LocalOps()
     t0 = time.perf_counter()
     vertices = payload.get("vertices", [])
     target = int(payload.get("target_nodes", 4000))
@@ -650,14 +672,17 @@ def reconstruct_payload(payload: dict) -> dict:
         r["weights"] = nodal_weights(r["nodes"], r["triangles"])
     n_lam = min(n_lam, r["modes"].shape[0])
     omega = r["eigenvalues"][:n_lam]
-    Lam = vertex_tensor(r["modes"], r["weights"], coupling, n=n_lam)
+    if hasattr(ops, "vertex_tensor"):
+        Lam = await ops.vertex_tensor(r["modes"], r["weights"], coupling, n_lam)
+    else:
+        Lam = vertex_tensor(r["modes"], r["weights"], coupling, n=n_lam)
     t_data = time.perf_counter() - t0
 
     n_entries = int(Lam.size)
     iu, ju = np.triu_indices(n_lam)
     dpos = np.flatnonzero(iu == ju)
     Lnn = Lam[np.ix_(dpos, dpos)].copy()             # Lambda_nnmm, kept for the polygon fit
-    out = rc.reconstruct(omega, Lam, overwrite=True)  # data only: (omega, Lambda)
+    out = await rc.reconstruct_async(omega, Lam, overwrite=True, ops=ops)  # data only: (omega, Lambda)
     del Lam
     al = rc.align_to(r["polygon"], out["boundary"], out["points"])
     diam = float(np.max(np.hypot(*(r["polygon"][:, None, :] - r["polygon"][None, :, :]).transpose(2, 0, 1))))
@@ -701,6 +726,11 @@ def reconstruct_payload(payload: dict) -> dict:
         "ambiguous": out["ambiguous"],
         "time_data": t_data,
         "time_reconstruct": out["timings"]["total"],
+        "compute": {                                     # what did the work (shown on hover)
+            "lambda": getattr(ops, "label", "numpy") if hasattr(ops, "vertex_tensor") else "numpy (BLAS)",
+            "states": getattr(ops, "label", "numpy"),
+            "embedding": "C++" if rc._core is not None and rc._core.available() else "numpy",
+        },
     }
 
 
@@ -761,6 +791,30 @@ def fitpoly_json(request_json: str) -> str:
     import json
     try:
         return json.dumps(fitpoly_payload(json.loads(request_json)))
+    except PolygonError as e:
+        return json.dumps({"error": str(e)})
+    except Exception as e:
+        import traceback
+        return json.dumps({"error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()})
+
+
+async def reconstruct_json_async(request_json: str) -> str:
+    """reconstruct_json for the browser: the large steps go to the Web Worker pool
+    (kac_core.pool_ops) if it is running, otherwise everything runs here as before."""
+    import json
+    try:
+        try:
+            import kac_core
+            ops = kac_core.pool_ops()
+        except ImportError:
+            kac_core, ops = None, None
+        payload = json.loads(request_json)
+        if ops is not None:
+            try:
+                return json.dumps(await reconstruct_payload_async(payload, ops=ops))
+            except kac_core.PoolError as err:         # the pool failed: do it all here instead
+                print(f"worker pool failed ({err}); reconstructing without it", file=sys.stderr)
+        return json.dumps(await reconstruct_payload_async(payload))
     except PolygonError as e:
         return json.dumps({"error": str(e)})
     except Exception as e:

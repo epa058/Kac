@@ -37,7 +37,11 @@ class PyodideEngine {
     this.nextId = 1;
     this.statusText = 'starting…';
     this.failed = null;
-    this.worker = new Worker(new URL('./pyodide-worker.js', import.meta.url));
+    // ?core=off turns the compiled (C++) core off, ?pool=off only its worker pool
+    const url = new URL('./pyodide-worker.js', import.meta.url);
+    const q = new URLSearchParams(location.search);
+    for (const key of ['core', 'pool']) if (q.get(key)) url.searchParams.set(key, q.get(key));
+    this.worker = new Worker(url);
     this.ready = new Promise((resolve) => { this._resolveReady = resolve; });
     this.worker.onmessage = (e) => this._onMessage(e.data);
     this.worker.onerror = (e) => this._fail(e.message || 'the solver worker crashed');
@@ -58,7 +62,7 @@ class PyodideEngine {
     else if (m.type === 'ready') {
       const v = m.versions;
       this.versions = v;
-      this._setStatus(`ready (Pyodide ${m.pyodide}, Python ${v.python}, scipy ${v.scipy})`, "ready");
+      this._setStatus(`ready (Pyodide ${m.pyodide}, Python ${v.python}, scipy ${v.scipy}, compiled core: ${v.compiled})`, "ready");
       this._resolveReady(true);
     } else if (m.type === 'result') {
       const p = this.pending.get(m.id);

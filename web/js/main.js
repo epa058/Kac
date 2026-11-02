@@ -237,6 +237,7 @@ function showSolution(sol) {
   $('solveInfo').innerHTML =
     `${sol.k} modes · ${sol.n.toLocaleString()} nodes · ${sol.m.toLocaleString()} triangles<br>` +
     `solved in ${i.timeTotal.toFixed(2)} s`;
+  $('solveInfo').title = `eigensolver: ${i.eigensolver} · meshing ${i.timeMesh.toFixed(2)} s of ${i.timeTotal.toFixed(2)} s`;
   buildModeList(sol);
   $('modes').classList.remove('hidden');
   $('player').classList.remove('hidden');
@@ -626,8 +627,9 @@ function showReconInfo(r) {
     row('Hausdorff error', `${ofDiam(r.hausdorff / diam)}<br>` +
       `= ${fmt(r.hausdorff / r.resolution, 2)} × resolution`, true) +
     row('mean error', ofDiam(r.mean_distance / diam)) +
-    row('data calculation time', `${r.time_data.toFixed(1)} s`, true) +
-    row('reconstruction time', `${r.time_reconstruct.toFixed(1)} s`) +
+    row('data calculation time', `${r.time_data.toFixed(1)} s`, true, r.compute ? `Λ computed with ${r.compute.lambda}` : '') +
+    row('reconstruction time', `${r.time_reconstruct.toFixed(1)} s`, false, r.compute
+      ? `point search with ${r.compute.states}; embedding with ${r.compute.embedding}` : '') +
     `</div>` +
     notes.map((n) => `<div class="results-note">${n}</div>`).join('');
   $('reconToggles').classList.remove('hidden');

@@ -36,7 +36,11 @@ choices made for truncated data, not part of the theorem, which concerns exact
 infinite data. The resolution is set by the wavelength 2 pi / sqrt(omega_N).
 
 Only numpy and scipy are needed; the module also runs under Pyodide, where the
-large matrix products go through scipy's BLAS (see mm).
+large matrix products go through scipy's BLAS (see mm). If the compiled core
+(kac_core.py) is present, the embedding (glue_patches, _smacof) runs in C++, and in
+the browser the large steps (the product C @ Omega and the power iteration) run on a
+pool of Web Workers (reconstruct_async with ops = kac_core.pool_ops()). Both give the
+same numbers as the code here.
 """
 
 from __future__ import annotations
@@ -49,6 +53,11 @@ import scipy.linalg as sla
 from scipy.linalg import blas as _blas, lapack as _lapack
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components, shortest_path
+
+try:                      # the compiled core (C++): optional, the numpy code below is the fallback
+    import kac_core as _core
+except ImportError:
+    _core = None
 
 
 def mm(A: np.ndarray, B: np.ndarray) -> np.ndarray:
@@ -74,6 +83,29 @@ def mm(A: np.ndarray, B: np.ndarray) -> np.ndarray:
     else:
         a, ta = np.ascontiguousarray(A).T, 0
     return _blas.dgemm(1.0, b, a, trans_a=tb, trans_b=ta).T
+
+
+def _run_sync(coro):
+    """Run a coroutine that never waits (all its awaits are LocalOps calls) to its end."""
+    try:
+        coro.send(None)
+    except StopIteration as stop:
+        return stop.value
+    coro.close()
+    raise RuntimeError("an asynchronous step was awaited outside an event loop")
+
+
+class LocalOps:
+    """The large steps of the reconstruction, here with numpy and BLAS. In the browser,
+    kac_core.PoolOps does the same work on a pool of Web Workers, in blocks."""
+
+    label = "numpy (BLAS)"
+
+    async def matmul(self, A, B):
+        return mm(A, B)
+
+    async def power_iterate(self, B, V, N, iters, tol, newton_below, trust):
+        return _power_iterate(B, V, N, iters, tol, newton_below, trust)
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +180,7 @@ def estimate_coupling(omega: np.ndarray, C: np.ndarray, n_use: int = 5):
 # Step 2: approximate characters (localised states)
 # ---------------------------------------------------------------------------
 
-def _low_rank_factor(C: np.ndarray, r_max: int, rng, rel: float = 1e-8):
+async def _low_rank_factor(C: np.ndarray, r_max: int, rng, rel: float = 1e-8, ops=None):
     """C ~ B B^T for the symmetric positive semidefinite pair matrix C.
 
     Products of N band-limited eigenfunctions span a space of dimension ~ 4N, so C
@@ -161,7 +193,7 @@ def _low_rank_factor(C: np.ndarray, r_max: int, rng, rel: float = 1e-8):
     P = C.shape[0]
     k = min(P, r_max)
     Om = sla.qr(rng.standard_normal((P, k)), mode="economic")[0]
-    Y = mm(C, Om)
+    Y = await (ops or LocalOps()).matmul(C, Om)
     nu = math.sqrt(P) * np.finfo(float).eps * np.linalg.norm(Y)
     Y += nu * Om
     S = mm(Om.T, Y)
@@ -175,9 +207,9 @@ def _low_rank_factor(C: np.ndarray, r_max: int, rng, rel: float = 1e-8):
     return B, ev[keep]
 
 
-def localized_states(Cn: np.ndarray, N: int, n_starts: int, rng, iters: int = 120,
-                     tol: float = 1e-11, dedupe: float = 0.98, newton_below: float = 1e-3,
-                     trust: float = 0.2):
+async def localized_states_async(Cn: np.ndarray, N: int, n_starts: int, rng, iters: int = 120,
+                                 tol: float = 1e-11, dedupe: float = 0.98, newton_below: float = 1e-3,
+                                 trust: float = 0.2, ops=None):
     """Local maxima of Q(v) = sum Lambda_ijkl v_i v_j v_k v_l / lambda on |v| = 1.
 
     From random starts, iterate v <- Lambda(v, v, v, .) / |Lambda(v, v, v, .)| (the
@@ -197,11 +229,33 @@ def localized_states(Cn: np.ndarray, N: int, n_starts: int, rng, iters: int = 12
     then quadratic. Maxima reached from several starts are merged when
     |<v, v'>| > dedupe.
     """
-    iu, ju, mult = pair_index(N)
-    B, _ = _low_rank_factor(Cn, min(Cn.shape[0], 5 * N + 60), rng)
-    Bt = np.ascontiguousarray(B.T)
+    ops = ops or LocalOps()
+    B, _ = await _low_rank_factor(Cn, min(Cn.shape[0], 5 * N + 60), rng, ops=ops)
     V = rng.standard_normal((n_starts, N))
     V /= np.linalg.norm(V, axis=1, keepdims=True)
+    V = await ops.power_iterate(B, V, N, iters, tol, newton_below, trust)
+    sim = np.abs(mm(V, V.T))
+    keep = []
+    for r in range(len(V)):
+        if all(sim[r, u] < dedupe for u in keep):
+            keep.append(r)
+    return V[keep]
+
+
+def localized_states(Cn: np.ndarray, N: int, n_starts: int, rng, **kw):
+    """localized_states_async with the large steps done here."""
+    return _run_sync(localized_states_async(Cn, N, n_starts, rng, **kw))
+
+
+def _power_iterate(B: np.ndarray, V: np.ndarray, N: int, iters: int, tol: float,
+                   newton_below: float, trust: float) -> np.ndarray:
+    """The iteration of localized_states for the starts V (rows, unit vectors), with
+    C / lambda ~ B B^T. Each start is iterated independently of the others (the batch
+    only shares the matrix products), so the starts can be split between workers."""
+    iu, ju, mult = pair_index(N)
+    V = np.array(V, dtype=float)
+    Bt = np.ascontiguousarray(B.T)
+    n_starts = len(V)
     active = np.ones(n_starts, dtype=bool)
     eye = np.eye(N)
     for it in range(iters):
@@ -227,12 +281,7 @@ def localized_states(Cn: np.ndarray, N: int, n_starts: int, rng, iters: int = 12
                 G[a] = w / np.linalg.norm(w)
         V[idx] = G
         active[idx[step < tol]] = False
-    sim = np.abs(mm(V, V.T))
-    keep = []
-    for r in range(len(V)):
-        if all(sim[r, u] < dedupe for u in keep):
-            keep.append(r)
-    return V[keep]
+    return V
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +322,10 @@ def local_distances(V: np.ndarray, omega: np.ndarray, t: float):
 
 def _smacof(D: np.ndarray, W: np.ndarray, X: np.ndarray, iters: int = 400, tol: float = 1e-10):
     """Weighted stress majorisation: minimise sum W_rs (|X_r - X_s| - D_rs)^2."""
+    if _core is not None:
+        r = _core.smacof(D, W, X, iters, tol)          # the same iteration in C++
+        if r is not None:
+            return r
     Vm = -W.copy()
     np.fill_diagonal(Vm, 0.0)
     np.fill_diagonal(Vm, -Vm.sum(1))
@@ -297,7 +350,18 @@ def _cmds(Dsub: np.ndarray) -> np.ndarray:
     m = len(Dsub)
     J = np.eye(m) - 1.0 / m
     ev, E = np.linalg.eigh(-0.5 * J @ (Dsub ** 2) @ J)
-    return E[:, -2:] * np.sqrt(np.maximum(ev[-2:], 0.0))
+    E2 = np.array([_canon(e) for e in E[:, -2:].T]).T
+    return E2 * np.sqrt(np.maximum(ev[-2:], 0.0))
+
+
+def _canon(v: np.ndarray) -> np.ndarray:
+    """Fix an eigenvector's sign (real) or phase (complex): the first entry of largest
+    magnitude becomes real and positive. The C++ embedding (kac_embed.cpp) uses the same
+    rule, so the two give the same chart, in the same pose."""
+    c = v[np.argmax(np.abs(v))]
+    if np.iscomplexobj(v):
+        return v * (np.conj(c) / abs(c)) if abs(c) > 0 else v
+    return -v if c < 0 else v
 
 
 def glue_patches(D: np.ndarray, A: np.ndarray) -> np.ndarray:
@@ -314,6 +378,10 @@ def glue_patches(D: np.ndarray, A: np.ndarray) -> np.ndarray:
     Unlike Isomap, nothing here assumes that path lengths in the neighbour graph are
     Euclidean distances, which fails for strongly non-convex drums.
     """
+    if _core is not None:
+        X = _core.glue(D, A)                            # the same steps in C++
+        if X is not None:
+            return X
     n = len(A)
     nb = [np.r_[i, np.flatnonzero(A[i] > 0)] for i in range(n)]
     Y = [(_cmds(D[np.ix_(ix, ix)]) if len(ix) >= 3 else None) for ix in nb]
@@ -336,14 +404,14 @@ def glue_patches(D: np.ndarray, A: np.ndarray) -> np.ndarray:
         Z = np.zeros((n, n))
         for i, j, M, w in pairs:
             Z[i, j] = Z[j, i] = w * np.sign(np.linalg.det(M))
-        z = np.sign(np.linalg.eigh(Z)[1][:, -1])
+        z = np.sign(_canon(np.linalg.eigh(Z)[1][:, -1]))
         z[z == 0] = 1.0
         H = np.zeros((n, n), dtype=complex)
         for i, j, M, w in pairs:
             Mr = np.diag([1.0, z[j]]) @ M @ np.diag([1.0, z[i]])
             H[i, j] = w * np.exp(1j * math.atan2(Mr[0, 1], Mr[0, 0]))
             H[j, i] = np.conj(H[i, j])
-        phi = -np.angle(np.linalg.eigh(H)[1][:, -1])
+        phi = -np.angle(_canon(np.linalg.eigh(H)[1][:, -1]))
         O = [np.diag([1.0, z[i]]) @ np.array([[math.cos(f), math.sin(f)], [-math.sin(f), math.cos(f)]])
              for i, f in enumerate(phi)]
     used = [i for i in range(n) if Y[i] is not None]
@@ -700,16 +768,23 @@ def _poly_area_perimeter(P: np.ndarray):
 # The whole pipeline
 # ---------------------------------------------------------------------------
 
-def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
-                t_dist: float = 8.0, t_fit=(2.0, 4.0, 8.0, 16.0), lipschitz: bool = False,
-                uncertainty: bool = True, overwrite: bool = False, progress=None) -> dict:
+def reconstruct(omega, Lam, **kw) -> dict:
+    """Reconstruct the drum from (omega, Lambda); see reconstruct_async."""
+    return _run_sync(reconstruct_async(omega, Lam, **kw))
+
+
+async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = None,
+                            t_dist: float = 8.0, t_fit=(2.0, 4.0, 8.0, 16.0), lipschitz: bool = False,
+                            uncertainty: bool = True, overwrite: bool = False, progress=None,
+                            ops=None) -> dict:
     """Reconstruct the drum from (omega, Lambda).
 
     omega : (N,) eigenvalues, nondecreasing.
     Lam   : pair matrix (P, P), P = N(N+1)/2 (see pair_index), or full tensor (N,N,N,N).
     Times are given in units of 1/omega_N. overwrite=True lets the function scale
     the pair matrix in place instead of copying it. uncertainty=False skips the
-    bootstrap estimate of the position uncertainty.
+    bootstrap estimate of the position uncertainty. ops does the large matrix steps
+    (LocalOps by default; kac_core.PoolOps in the browser): the result is the same.
     """
     t0 = time.perf_counter()
     say = progress or (lambda msg: None)
@@ -733,7 +808,7 @@ def reconstruct(omega, Lam, seed: int = 0, n_starts: int | None = None,
 
     say("finding approximate characters")
     t1 = time.perf_counter()
-    V = localized_states(Cn, N, n_starts or 3 * N, rng)
+    V = await localized_states_async(Cn, N, n_starts or 3 * N, rng, ops=ops)
     timings["states"] = time.perf_counter() - t1
 
     say("heat-kernel distances and embedding")
