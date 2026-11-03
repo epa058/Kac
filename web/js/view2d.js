@@ -1,5 +1,7 @@
 // The 2D plane: Desmos-style grid, pan/zoom, polygon editing, and display of
-// an eigenfunction as a colour field with level curves.
+// an eigenfunction as a colour field with level curves. In the freeform mode the
+// editing is done by plane.editor (freeform.js); in the formula mode the drum is
+// edited on its own graph (formula.js) and only shown here.
 
 import { niceStep, formatTick, closestOnSegment, isSimple, insertVertex } from './geometry.js';
 import { rasterize, contour, NODAL_CSS, POS_LEVEL_CSS, NEG_LEVEL_CSS } from './field.js';
@@ -23,6 +25,7 @@ export class Plane2D {
     this.dirty = true;
     this.field = null;        // set by setField()
     this.recon = null;        // reconstructed drum overlay, set by setRecon()
+    this.editor = null;       // the freeform editor, while that mode is on
     this._bindEvents();
     this.resize();
   }
@@ -102,6 +105,8 @@ export class Plane2D {
   }
 
   _hitTest(s) {
+    if (this.editor) return this.editor.hitTest(s);
+    if (this.app.state.mode !== 'polygon') return null;
     const pts = this.app.state.pts;
     const n = pts.length;
     let best = null, bestD = VERTEX_HIT_PX;
@@ -142,7 +147,10 @@ export class Plane2D {
     const s = this._local(e);
     this.canvas.setPointerCapture(e.pointerId);
     const base = { startS: s, startView: { ...this.view }, button: e.button, moved: false };
-    if (e.button === 0 && this._editable()) {
+    if (e.button === 0 && this._editable() && this.editor) {
+      const d = this.editor.onDown(s, e);
+      if (d) { this.drag = { ...base, ...d, editor: true }; return; }
+    } else if (e.button === 0 && this._editable()) {
       const hit = this._hitTest(s);
       if (hit && (hit.type === 'vertex' || hit.type === 'edge')) {
         this.drag = { ...base, type: hit.type, index: hit.index, hit,
@@ -159,13 +167,19 @@ export class Plane2D {
     const d = this.drag;
     if (!d) {
       this.hover = this._editable() ? this._hitTest(s) : null;
-      this.canvas.style.cursor = !this._editable() ? 'default'
-        : this.hover ? (this.hover.type === 'vertex' ? 'grab' : 'pointer') : 'crosshair';
+      this.canvas.style.cursor = this._cursor();
       this.dirty = true;
       return;
     }
     const dist = Math.hypot(s[0] - d.startS[0], s[1] - d.startS[1]);
     if (dist > CLICK_SLOP_PX) d.moved = true;
+
+    if (d.editor) {
+      this.editor.onMove(d, s, e);
+      this.canvas.style.cursor = d.type === 'ff-hole' ? 'crosshair' : 'grabbing';
+      this.dirty = true;
+      return;
+    }
 
     if (d.type === 'maybe-click' && d.moved) d.type = 'pan';
 
@@ -205,15 +219,30 @@ export class Plane2D {
     }
   }
 
+  _cursor() {
+    if (!this._editable()) return 'default';
+    if (this.editor) return this.editor.cursor(this.hover);
+    return this.hover ? (this.hover.type === 'vertex' ? 'grab' : 'pointer') : 'crosshair';
+  }
+
   _onUp(e) {
     const d = this.drag;
     this.drag = null;
     if (!d) return;
     const s = this._local(e);
     const app = this.app;
+    if (d.editor) {
+      this.editor.onUp(d, s, e);
+      this.hover = this._editable() ? this._hitTest(s) : null;
+      this.canvas.style.cursor = this._cursor();
+      this.dirty = true;
+      return;
+    }
     const isClick = !d.moved && d.button === 0 && this._editable() &&
                     (d.type === 'maybe-click' || d.type === 'edge' || d.type === 'vertex');
-    if (isClick) {
+    if (isClick && this.editor) {
+      this.editor.onEmptyClick(s);
+    } else if (isClick && app.state.mode === 'polygon') {
       const hit = this._hitTest(s);
       if (hit && hit.type === 'vertex') {
         // clicking a vertex does nothing
@@ -231,13 +260,14 @@ export class Plane2D {
       }
     } else if (d.type === 'pan' && d.button === 2 && !d.moved && this._editable()) {
       const hit = this._hitTest(s);
-      if (hit && hit.type === 'vertex') app.deleteVertex(hit.index);
+      if (this.editor) this.editor.onRightClick(s);
+      else if (hit && hit.type === 'vertex') app.deleteVertex(hit.index);
     } else if ((d.type === 'vertex' || d.type === 'edge') && d.invalid) {
       app.toast('That move would make the boundary cross itself.');
     }
     this.fieldCache = this.fieldCache && this.fieldCache.panning ? null : this.fieldCache;
     this.hover = this._editable() ? this._hitTest(s) : null;
-    this.canvas.style.cursor = !this._editable() ? 'default' : this.hover ? 'grab' : 'crosshair';
+    this.canvas.style.cursor = this._cursor();
     this.dirty = true;
   }
 
@@ -448,7 +478,26 @@ export class Plane2D {
     ctx.restore();
   }
 
+  // closed polylines (a drum that is not edited here), white once the modes are computed
+  _drawLoops(loops, locked) {
+    if (!loops || !loops.length) return;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    for (const L of loops) {
+      L.forEach((p, i) => { const q = this.toScreen(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+      ctx.closePath();
+    }
+    if (!locked) { ctx.fillStyle = rgba(C.aqua, 0.07); ctx.fill('evenodd'); }
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = locked ? C.white : C.aqua;
+    ctx.lineWidth = locked ? 2.4 : 2;
+    ctx.stroke();
+  }
+
   _drawPolygon() {
+    const st = this.app.state;
+    if (st.mode === 'freeform' && this.editor) { this.editor.drawShape(this.ctx, st.locked); return; }
+    if (st.mode !== 'polygon') { this._drawLoops(this.app.displayLoops(), st.locked); return; }
     const ctx = this.ctx;
     const pts = this.app.state.pts;
     const n = pts.length;
@@ -474,7 +523,9 @@ export class Plane2D {
     const editable = this._editable();
     const d = this.drag;
 
-    if (editable) {
+    if (editable && this.editor) {
+      this.editor.drawOverlay(ctx);
+    } else if (editable && app.state.mode === 'polygon') {
       // highlighted edge
       if (this.hover && this.hover.type === 'edge' && !d) {
         const n = pts.length;
@@ -528,7 +579,12 @@ export class Plane2D {
 
     // coordinates of the hovered/dragged vertex, or of the cursor
     let label = null, at = null;
-    if (editable && d && d.type === 'vertex' && !d.invalid) { label = this.fmtPoint(pts[d.index]); at = this.toScreen(...pts[d.index]); }
+    if (this.editor) {
+      const L = editable ? this.editor.label() : null;
+      if (L) { label = L.text; at = L.at; }
+    } else if (app.state.mode !== 'polygon') {
+      // nothing to label
+    } else if (editable && d && d.type === 'vertex' && !d.invalid) { label = this.fmtPoint(pts[d.index]); at = this.toScreen(...pts[d.index]); }
     else if (editable && this.hover && this.hover.type === 'vertex' && !d) { label = this.fmtPoint(pts[this.hover.index]); at = this.toScreen(...pts[this.hover.index]); }
     if (label) {
       ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';

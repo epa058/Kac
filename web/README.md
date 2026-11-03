@@ -1,6 +1,6 @@
 # Kac drum viewer
 
-Draw a polygon, compute its Dirichlet eigenmodes, and look at them as level curves
+Draw a drum (a polygon, a freeform curve with holes, or a formula r = f(θ)), compute its Dirichlet eigenmodes, and look at them as level curves
 (2D) or as surfaces over the domain (3D), optionally oscillating in time according to
 the wave equation.
 
@@ -31,6 +31,40 @@ http://127.0.0.1:8000/?engine=pyodide.
 
 ## Using it
 
+**Set drum** has three modes, switched at the top of the panel. Each keeps its own drum and
+its own undo history.
+
+- **Polygon**: click to place vertices (below).
+- **Freeform**: the drum starts as the unit disk. Its boundary is a smooth curve through
+  handles: between two handles it blends the circles through neighbouring handles, so
+  handles on a circle give exactly that circle, and the curve has continuous tangent and
+  curvature at smooth handles.
+  - **Drag the boundary** anywhere to bend it through a new handle; **drag a handle** to move it.
+  - **Click the boundary** to add a corner; **click a handle** to toggle smooth/corner.
+    Between two corners the boundary is straight.
+  - **Double-click and hold** inside to grow a hole (moving the mouse sets its radius).
+  - **Right-click** a handle (or hover and press Delete) to delete it, or a hole's boundary
+    to delete the hole; **Shift-drag** moves a hole, or the whole drum.
+  - Presets include an annulus, a stadium, a half disk, and the polygon from Polygon mode.
+- **Formula**: type the radius r = f(x) at angle x ∈ [0, 2π], with f > 0 and f(0) = f(2π).
+  - The page shows the graph of f, Desmos style, and the drum beside it.
+  - Formulas may use + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, the usual
+    functions (sin … atan, exp, ln, sqrt, abs, min, max, mod, floor, …), and piecewise
+    definitions `{x < pi: 1, 0.6}`.
+  - **Dragging the graph** adds a term `a·bump(x, c, w)` there, with
+    `bump(x, c, w) = exp((cos(x − c) − 1)/w²)`, and the formula updates with it. With
+    Shift held, the term is `spike(x, c, w)` instead, a sharp spike. The scroll wheel sets
+    the width w, and dragging the same place again changes the same term.
+  - Kinks and jumps of f become corners of the drum. A jump makes the boundary run along
+    the ray.
+
+Moves that would make a boundary cross itself, or a hole leave the drum, are refused. The
+reconstruction and the polygon fit work the same way for all three modes. The
+reconstruction's gold curve traces the outer boundary only: for a drum with holes, the
+points avoid the holes, but no inner curve is drawn.
+
+Polygon mode:
+
 - **Click** to add vertices; the polygon closes itself. A dashed preview shows where the
   next vertex goes: between the last and the first vertex, or, if that would make the
   boundary cross itself, into the edge where it fits with the least added perimeter.
@@ -41,7 +75,7 @@ http://127.0.0.1:8000/?engine=pyodide.
   Ctrl+Z / Ctrl+Y undo and redo.
 - **Continue** meshes the polygon and computes the requested number of modes. The list
   on the right shows each eigenvalue ω_n with a thumbnail (↑/↓ step through it).
-  **Edit polygon** goes back to editing.
+  **Edit polygon** (Edit drum, Edit formula) goes back to editing.
 - **2D / 3D** switches between level curves on the plane and the surface z ∝ u_n(x, y)
   over the domain (drag to rotate, right-drag to pan, scroll to zoom).
 - **▶** (or space) plays u(x, t) = u_n(x) cos(√ω_n t). The clock is scaled so that mode 1
@@ -232,6 +266,15 @@ native Python on two cores; in the browser expect a few minutes (about 100 s for
 - Mesh: boundary nodes spaced ≈ h on every edge, a hexagonal lattice inside, scipy
   Delaunay triangulation, removal of triangles outside the polygon, a few rounds of
   Laplacian smoothing. h is chosen from the requested number of nodes.
+- Curved drums and holes arrive as closed polylines (outer boundary first, then the
+  holes; the page sends about 1500 points per loop) with a corner flag per point.
+  - Each stretch between corners is resampled at spacing ≈ h along the curve, with a
+    node exactly at every corner.
+  - The inside and distance tests use a k-d tree and horizontal bands. They give exactly
+    the same answers as testing every edge.
+  - A polygon is meshed exactly as before.
+  - Checks: unit disk, ~16k nodes: ω₁ = 5.7836 (exact j₀,₁² = 5.7832). Annulus
+    0.5 < r < 1: ω₁ within 4·10⁻⁴. Half disk: ω₁ within 2·10⁻⁴.
 - Discretisation: piecewise-linear (P1) finite elements. The generalised eigenproblem
   K u = ω M u on the interior nodes is solved by shift-invert Lanczos: ARPACK
   (`scipy.sparse.linalg.eigsh`) when available, otherwise a built-in Lanczos iteration
@@ -247,13 +290,19 @@ native Python on two cores; in the browser expect a few minutes (about 100 s for
 from solver import dirichlet_modes
 r = dirichlet_modes([[0, 0], [1, 0], [1, 1], [0, 1]], n_modes=20, target_nodes=8000)
 r["eigenvalues"], r["modes"], r["nodes"], r["triangles"]
+
+# a curved drum with a hole: closed polylines, outer first, and a corner flag per point
+import numpy as np
+t = 2 * np.pi * np.arange(1024) / 1024
+circle = lambda r: np.column_stack([r * np.cos(t), r * np.sin(t)]).tolist()
+r = dirichlet_modes({"loops": [circle(1.0), circle(0.5)], "corners": [[0] * 1024] * 2}, 20, 8000)
 ```
 
 ## Files
 
 ```
 index.html, style.css     page
-solver.py                 polygon checks, mesher, P1 FEM, eigensolvers, vertex tensor, JSON interface
+solver.py                 drum checks (polygons, curves, holes), mesher, P1 FEM, eigensolvers, vertex tensor, JSON interface
 reconstruct.py            reconstruction from (omega, Lambda) only; comparison with the original
 polyfit.py                best-fit polygon to the same data (assumes a polygon; tests the assumption)
 serve.py                  optional local server (native Python), serves this folder
@@ -262,6 +311,8 @@ js/engine.js              chooses the local server or the in-browser engine
 js/dynamics.js            phi^4 evolution in the mode basis
 js/pyodide-worker.js      runs solver.py under Pyodide in a Web Worker
 js/view2d.js              2D plane: grid, pan/zoom, polygon editor, level curves
+js/freeform.js            freeform drums: the curve through handles, validity, mouse editing
+js/formula.js             formula drums: parser, sampling of r = f(x), the graph view
 js/view3d.js              3D view (three.js)
 js/field.js               colour map, rasterisation, marching-triangle contours
 js/geometry.js            simple-polygon tests, vertex insertion

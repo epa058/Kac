@@ -1,0 +1,1339 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\usepackage{comment}
+\usepackage{physics}
+\usepackage{enumitem}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{example}[theorem]{Example}
+
+\DeclareMathOperator{\Spec}{Spec}
+\DeclareMathOperator{\dist}{dist}
+\newcommand{\Hilb}{\mathcal{H}}
+\newcommand{\Alg}{\mathcal{A}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\E}{\mathcal{E}}
+
+\title{Can One Hear the Shape of a Drum? Yes.}
+\author{Simon Chen and Ruth Wang}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+    In 1966, Kac asked whether the Dirichlet spectrum $\{\omega_n\}$ of a planar domain $\Omega\subset\R^2$ uniquely determines its shape. In 1996, Gordon, Webb and Wolpert answered this question in the negative by constructing isospectral but noncongruent domains. In this paper, we show that uniqueness is restored when the drum is endowed with a \(\phi^p\) interaction. Specifically, we consider the \(p\)-vertex matrix elements \(\{\Lambda_{i_1\cdots i_p}\}\) in the eigenmode basis and prove that the combined data \((\{\omega_n\},\{\Lambda_{i_1 \cdots i_p}\})\) uniquely determine the domain \(\Omega\) up to rigid motion, as well as the coupling constant \(\lambda > 0\). Kac's drum can be heard if one also listens to how its modes scatter.
+\end{abstract}
+
+\tableofcontents
+
+\section{Setting}
+\label{sec:setting}
+
+Fix some integer \(d \geq 1\). Let $\Omega\subset\R^d$ be a bounded, connected, open set with boundary $\Gamma$. Unless otherwise stated, we assume throughout that $\Omega$ is regular in capacity:
+\begin{align}
+    \operatorname{cap}(B(x,r) \setminus \Omega) > 0 \qquad \text{for all } x \in \Gamma, \ r > 0,
+\end{align}
+where the capacity of a set \(A \subset \R^d\) is given by
+\begin{align}
+    \operatorname{cap}(A) &= \inf\left\{\|u\|^2_{H^1(\R^d)} \, : \, u \in H^1(\R^d), \, u \geq 1 \text{ a.e. in a neighbourhood of } A\right\}.
+\end{align}
+
+This class includes every domain whose boundary is locally the graph of a continuous function. In particular, it includes polygons, polyhedra, and domains with Lipschitz, $C^k$, $C^\infty$, or $C^\omega$ boundaries. For \(d=1\), it includes all bounded open intervals, since points have positive capacity. For \(d=2\), it includes every Jordan domain, including those with fractal boundaries, and every finitely connected domain whose complementary components are not single points. However, it excludes domains with boundary points at which the complement has zero capacity in some neighbourhood, such as a ball with one point removed in \(d \geq 2\).
+
+Let \(\Hilb=L^2(\Omega)\), and define the Dirichlet Laplace operator \(-\Delta_D\). More precisely, \(-\Delta_D\) is the self-adjoint Friedrichs extension of the operator \(-\Delta: C^\infty_c(\Omega) \to L^2(\Omega)\). Its domain is
+\begin{equation}
+    D(-\Delta_D)=\left\{ u\in H^1_0(\Omega):\ \Delta u\in L^2(\Omega) \text{ in the sense of distributions}\right \}.
+\end{equation}
+
+For simplicity, we will write the Dirichlet Laplace operator as \(-\Delta\). We fix the drum \(\Omega\) along \(\Gamma\) and consider the corresponding Dirichlet eigenvalue problem
+\begin{align}
+    \begin{cases}
+        -\Delta u =\omega u & \text{in }\Omega, \\
+        u = 0 & \text{on }\Gamma,
+    \end{cases}
+\end{align}
+where \(u = 0\) on \(\Gamma\) is understood in the \(H^1_0(\Omega)\) sense. Since \(\Omega\) is bounded, the Rellich–Kondrachov theorem gives the compact embedding \(H^1_0(\Omega)\hookrightarrow L^2(\Omega)\). Hence, \(-\Delta\) has compact resolvent. By the Poincar\'{e} inequality, its spectrum is strictly positive, while connectedness and the strong maximum principle imply that the first eigenvalue is simple. Thus, its eigenvalues, listed with multiplicity, satisfy
+\[0 < \omega_1 < \omega_2 \leq \omega_3 \leq \cdots \, .\]
+
+By the spectral theorem for self-adjoint operators, the corresponding eigenfunctions \(u_n\in D(-\Delta)\) may be chosen to form a real orthonormal basis of \(\Hilb\), satisfying
+\begin{align}
+\int_\Omega u_m u_n \, dx=\delta_{mn}.
+\end{align}
+
+In this eigenbasis, the Dirichlet Laplace operator is diagonal, with matrix elements
+\begin{align}
+    (-\Delta)_{mn} &= \omega_n \delta_{mn}.
+\end{align}
+
+The eigenfunctions \(u_n\) can be interpreted as the spatial profiles of the normal modes of the drum. Indeed, the wave equation \(\partial_t^2\phi-\Delta\phi = 0\) with Dirichlet boundary conditions admits solutions of the form
+\begin{align}
+    \phi_n(t, x) = e^{\pm i\sqrt{\omega_n}t} u_n(x),
+\end{align}
+with corresponding normal-mode frequencies \(\sqrt{\omega_n}\).
+
+So far, we have only considered the free drum, whose normal modes evolve independently. We now introduce a nonlinear interaction that couples these modes. Specifically, for any integer \(p \geq 3\), we consider a local polynomial interaction of degree \(p\), which contributes the following additional term to the potential energy of a real-valued field \(\phi\in H_0^1(\Omega)\):
+\begin{align}
+    V_{\mathrm{int}}[\phi] = \frac{\lambda}{p!}\int_\Omega \phi(x)^p \, dx,
+\end{align}
+where \(\lambda > 0\) is the coupling constant that controls the strength of the interaction.
+
+Whether \(V_{\mathrm{int}}\) is finite for every \(\phi\in H^1_0(\Omega)\) depends on the dimension of \(\Omega\). If \(d = 1\), the Sobolev embedding \(H^1_0(\Omega)\hookrightarrow L^p(\Omega)\) is continuous for all \(p \in [2, \infty]\). If \(d = 2\), the embedding is continuous for all \(p \in [2, \infty)\). If \(d \geq 3\), the embedding holds only for \(p \in [2, 2^*]\), where \(2^* := 2d/(d-2)\) is the critical Sobolev exponent. In these cases, \(V_{\mathrm{int}}\) is finite on \(H^1_0(\Omega)\), and defines a bounded, symmetric, \(p\)-linear functional \(\Lambda: (H^1_0(\Omega))^p\to\R\),
+\begin{align}
+    \Lambda(f_1, \ldots, f_p) &= \lambda \int_\Omega f_1(x) \cdots f_p(x) \, dx.
+\end{align}
+If \(d \geq 3\) and \(p > 2^*\), finite kinetic energy no longer guarantees finite interaction energy, i.e., there exist fields \(\phi \in H_0^1(\Omega)\) with \(V_{\mathrm{int}}[\phi] = \infty\). In this case, \(\Lambda\) may instead be defined on the smaller, spectral fractional Dirichlet space
+\begin{align}
+    X(\Omega) := H_D^s(\Omega) = D\left((-\Delta_D)^{s/2}\right), \qquad s := \max\left\{1,\,d\left(\frac12-\frac1p\right)\right\}.
+\end{align}
+Observe that $X(\Omega) = H_0^1(\Omega)$ when $p\leq 2^*$, whereas $X(\Omega) = H_D^s(\Omega)$ with $s > 1$ when $p > 2^*$. In either case, the embedding $X(\Omega) \hookrightarrow L^p(\Omega)$ is continuous \cite[Thm.~1.4(iv)]{FarwigIwabuchi}. Hence, \(\Lambda\) is bounded and \(p\)-linear on \(X(\Omega)^p\). Note that none of these technicalities are required for the reconstruction procedure. The Dirichlet eigenfunctions are bounded in every dimension \(d \geq 1\), so every matrix element \(\Lambda_{i_1 \cdots i_p} = \Lambda(u_{i_1}, \ldots, u_{i_p})\) is finite. These are the only values of \(\Lambda\) used in the reconstruction.
+
+\begin{remark}
+The critical Sobolev exponent \(2^* = 2d/(d-2)\) also has a physical interpretation through dimensional analysis. For \(d \geq 3\), the kinetic term fixes the scaling dimension of the field, $[\phi]=(d-2)/2$. The coupling in $V_\mathrm{int}[\phi]$ then has dimension $[\lambda]=(d-2)(2^*-p)/2$. The sign of \([\lambda]\) determines whether the \(\phi^p\) interaction is relevant (\(p < 2^*\)), marginal (\(p=2^*\)), or irrelevant (\(p > 2^*\)) at the Gaussian fixed point. Equivalently, \(\phi^p\) is marginal at the upper critical dimension \(d_c = 2p/(p-2)\). For \(d \leq 2\), \(2^* := \infty\), so every finite-degree polynomial interaction is Sobolev-subcritical and defines a bounded \(p\)-linear functional on \(H_0^1(\Omega)\).
+\end{remark}
+
+To express the interaction functional in the eigenmode basis, consider the spectral expansion of \(\phi \in X(\Omega)\)
+\begin{align}
+    \phi = \sum_{n} c_n u_n,
+\end{align}
+where \(c_n\) denotes the amplitude of the \(n\)-th mode. The interaction functional of \(\phi\) then becomes
+\begin{align}
+    V_{\mathrm{int}}[\phi] = \frac{1}{p!} \sum_{i_1, \ldots, i_p} c_{i_1} \cdots c_{i_p} \Lambda_{i_1 \cdots i_p},
+\end{align}
+where
+\begin{align}\label{eq:vertex}
+    \Lambda_{i_1 \cdots i_p} := \Lambda(u_{i_1}, \ldots, u_{i_p}) = \lambda \int_\Omega u_{i_1}(x) \cdots u_{i_p}(x) \, dx.
+\end{align}
+
+These coefficients measure the strength of the \(p\)-th order interaction between the normal modes \(i_1, \ldots, i_p\) and uniquely determine \(\Lambda\) on all of \(X(\Omega)^p\).
+
+\paragraph{Gauge freedom.} The eigenvalues \(\omega_n\) are determined by the drum, but the eigenfunctions are not uniquely determined: an eigenvalue of multiplicity 1 fixes its eigenfunction only up to a sign, and an eigenvalue of multiplicity \(m > 1\) admits any orthonormal basis of its \(m\)-dimensional eigenspace. Consequently, any two real orthonormal eigenbases of the same drum are related by a block-diagonal orthogonal transformation
+\begin{align}
+    Q \in G := \prod_{\omega \in \sigma(-\Delta)} O(\dim(E_\omega)),
+\end{align}
+where \(E_\omega=\ker(-\Delta-\omega I)\) denotes the eigenspace corresponding to \(\omega\). The eigenfunctions transform as
+\begin{align}
+\tilde u_n = \sum_m Q_{nm} u_m.
+\end{align}
+Since $\Lambda_{i_1 \cdots i_p}$ is multilinear in the \(p\) eigenfunctions, such a change of basis acts on the vertex by
+\begin{align}
+    (Q \cdot \Lambda)_{i_1 \cdots i_p} &:= \sum_{j_1, \ldots, j_p} Q_{i_1 j_1} \cdots Q_{i_p j_p} \, \Lambda_{j_1 \cdots j_p}.
+\end{align}
+
+The individual matrix elements \(\Lambda_{i_1 \cdots i_p}\) therefore depend on the choice of eigenbasis, but the orbit of \(\Lambda\) under the gauge group \(G\) does not. Accordingly, we say that two drums $(\Omega,\lambda)$ and $(\Omega',\lambda')$ are spectral--vertex equivalent, or have the same spectral--vertex data, if there exist real orthonormal eigenbases \(\{u_n\}\) of \(L^2(\Omega)\) and \(\{u'_n\}\) of \(L^2(\Omega')\) with \(\omega_n = \omega'_n\) and \(\Lambda_{i_1 \cdots i_p} = \Lambda'_{i_1 \cdots i_p}\) for all \(i_1, \ldots, i_p\). Equivalently, there exists a unitary \(U: L^2(\Omega)\to L^2(\Omega')\) satisfying
+\begin{align}
+    U(-\Delta)U^{-1} = -\Delta', \qquad U^* \Lambda' = \Lambda,
+\end{align}
+where \(U^* \Lambda'\) denotes the pullback of \(\Lambda'\) under \(U\), defined by
+\begin{align}
+    (U^*\Lambda')(f_1, \ldots, f_p) := \Lambda'(Uf_1,\ldots,Uf_p)
+\end{align}
+for all \(f_1, \ldots, f_p \in X(\Omega)\). Indeed, equality of the vertex coefficients implies $U^*\Lambda' = \Lambda$ on the algebraic span of the Dirichlet eigenfunctions, and hence on $X(\Omega)^p$ by density and continuity. This notion of spectral--vertex equivalence is independent of the choice of eigenbasis on either drum.
+
+\section{Rigidity Theorem}
+
+\begin{lemma}[Disjointness preservation]
+\label{lem:disjointness}
+Fix some integer \(d \geq 1\). Let $\Omega,\Omega'\subset\R^d$ be open and bounded, and let $\lambda, \lambda'>0$. Let $(\Omega,\lambda)$ and $(\Omega',\lambda')$ be spectral--vertex equivalent for an integer $p\geq3$, and let $U: L^2(\Omega) \to L^2(\Omega')$ be the unitary operator satisfying $Uu_n = u_n'$, where $\{u_n\},\{u'_n\}$ are eigenbases realising the equivalence. Then $U$ is disjointness-preserving in the sense of \cite[Def.~2.10]{AK}.
+\end{lemma}
+
+\begin{proof}
+By the spectral–vertex equivalence of $(\Omega,\lambda)$ and $(\Omega',\lambda')$, \(U\) maps \(X(\Omega)\) isometrically onto \(X(\Omega')\) and preserves the vertex:
+\begin{align}
+    \Lambda'(Uf_1, \ldots, Uf_p) = \Lambda(f_1, \ldots, f_p)
+\end{align}
+for all $f_1, \ldots, f_p \in X(\Omega)$. Let $f,g \in X(\Omega)$ satisfy $fg=0$ almost everywhere. Let $\phi \in C_c^\infty(\Omega')$ be arbitrary and choose some $\chi \in C_c^\infty(\Omega')$ such that $\chi=1$ on $\operatorname{supp}(\phi)$. Since \(C^\infty_c(\Omega') \subset X(\Omega')\) and \(U\) maps \(X(\Omega)\) onto \(X(\Omega')\), it follows that $U^{-1}\phi$, $U^{-1}\chi \in X(\Omega)$. We set
+\begin{align}
+    \begin{cases}
+        f_1 = f, \\
+        f_2 = g, \\
+        f_3 = U^{-1} \phi, \\
+        f_4 = \cdots = f_p = U^{-1} \chi,
+    \end{cases}
+\end{align}
+where the last set of equalities is omitted if $p=3$. Since each $f_i \in X(\Omega)$, by vertex equivalence, we have
+\begin{align}
+    \lambda \int_\Omega f g \, (U^{-1} \phi)(U^{-1} \chi)^{p-3} \, dx = \lambda' \int_{\Omega'} (Uf)(Ug)\,\phi\,\chi^{p-3} \, dx = \lambda' \int_{\Omega'} (Uf)(Ug)\,\phi \, dx .
+\end{align}
+The left-hand side vanishes because $fg=0$ almost everywhere. Since $\lambda'>0$ and $\phi\in C_c^\infty(\Omega')$ is arbitrary, it follows that $(Uf)(Ug)=0$ almost everywhere on $\Omega'$.
+
+It remains to extend this result from \(X(\Omega)\) to \(L^2(\Omega)\). Let $f, g \in L^2(\Omega)$ satisfy $fg = 0$ almost everywhere. Without loss of generality, we may choose representatives of \(f\) and \(g\) in \(L^2(\Omega)\) whose sets of nonzero values are disjoint. That is, there exist disjoint measurable sets $A, B \subset \Omega$ such that $f=0$ outside $A$ and $g=0$ outside $B$.
+
+By inner regularity of the finite measures $|f|^2 dx$ and $|g|^2 dx$, there exist disjoint compact sets $K_m \subset A$ and $L_m \subset B$ such that
+\begin{align}
+    \|f - f\mathbf1_{K_m}\|_2 \to 0, \qquad \|g - g\mathbf1_{L_m}\|_2 \to 0.
+\end{align}
+Since $K_m$ and $L_m$ are disjoint compact subsets of $\Omega$, there exist disjoint open sets $V_m,W_m \subset \Omega$ satisfying \(K_m \subset V_m\) and \(L_m \subset W_m\). By density of $C_c^\infty(V_m)$ in $L^2(V_m)$ and of $C_c^\infty(W_m)$ in $L^2(W_m)$, we may choose $f_m \in C_c^\infty(V_m)$ and $g_m \in C_c^\infty(W_m)$ such that
+\begin{align}
+    \|f_m - f\mathbf1_{K_m}\|_2 < \frac{1}{m}, \qquad \|g_m - g\mathbf1_{L_m}\|_2 < \frac{1}{m}.
+\end{align}
+By the triangle inequality, $f_m \to f$ and $g_m \to g$ in $L^2(\Omega)$. Moreover, each $f_m g_m = 0$ since $V_m \cap W_m = \emptyset$. Since each $f_m,g_m \in X(\Omega)$, the preceding argument gives $(Uf_m)(Ug_m)=0$ almost everywhere. Since $U$ is unitary, $Uf_m\to Uf$ and $Ug_m\to Ug$ in $L^2(\Omega')$. By H\"older's inequality,
+\begin{align}
+    \|(Uf_m)(Ug_m) - (Uf)(Ug)\|_1 \leq \|Uf_m\|_2 \|Ug_m-Ug\|_2 + \|Uf_m-Uf\|_2 \|Ug\|_2 \to 0.
+\end{align}
+Hence, $(Uf)(Ug)=0$ almost everywhere, and $U$ is disjointness-preserving.
+\end{proof}
+
+\begin{theorem}[Rigidity Theorem]
+\label{thm:rigidity}
+Fix some integer \(d \geq 1\). Let $\Omega, \Omega' \subset \R^d$ be bounded domains that are regular in capacity, and let $\lambda, \lambda'>0$. Suppose that $(\Omega,\lambda)$ and $(\Omega',\lambda')$ are spectral--vertex equivalent for an integer \(p \geq 3\). Then $\lambda=\lambda'$ and there is a rigid motion $R \in E(d)$ such that $\Omega'= R \Omega$. Conversely, if $\Omega'= R \Omega$ for some $R\in E(d)$ and $\lambda' = \lambda$, then $(\Omega,\lambda)$ and $(\Omega',\lambda')$ have the same spectral--vertex data.
+\end{theorem}
+
+\begin{proof}
+The converse is trivial. Let $\Omega' = R\Omega$ for some $R\in E(d)$, and consider $u'_n = u_n\circ R^{-1}$. Since the Laplace operator commutes with rigid motions, \(\omega_n = \omega_n'\). By a change of variables, \(\Lambda_{i_1 \cdots i_p} = \Lambda'_{i_1 \cdots i_p}\).
+
+Suppose now $(\Omega,\lambda)$ and $(\Omega',\lambda')$ have the same spectral--vertex data, with eigenbases \(\{u_n\}\) and \(\{u_n'\}\) chosen so that $\omega_n=\omega'_n$ and $\Lambda_{i_1 \cdots i_p}=\Lambda'_{i_1 \cdots i_p}$. Let $U: L^2(\Omega) \to L^2(\Omega')$ be the unitary such that $U u_n = u'_n$. By the spectral theorem and equality of the eigenvalues, $U$ maps $D(-\Delta)$ onto
+$D(-\Delta')$ and satisfies, for all \(f \in D(-\Delta)\),
+\begin{align}
+    U(-\Delta)f=(-\Delta')Uf.
+\end{align}
+Thus, $U$ intertwines the Dirichlet Laplace operators in the sense of \cite[Def.~2.7]{AK}. By Lemma~\ref{lem:disjointness}, \(U\) is also disjointness-preserving in the sense of \cite[Def.~2.10]{AK}. Thus, by \cite[Cor.~6.5]{AK}, there exist an isometry \(Q \in E(d)\) with \(Q\Omega' = \Omega\) and a constant \(c \in \mathbb{R} \setminus \{0\}\) such that, for all \(f \in L^2(\Omega)\),
+\begin{align}
+    Uf &= cf \circ Q.
+\end{align}
+
+Since \(Q\) preserves the Lebesgue measure, it follows that \(\|Uf\|_2 = |c|\|f\|_2\). Additionally, since \(U\) is unitary, it follows that \(c = \pm 1\).
+
+It remains to show that the coupling constants agree. Consider any $f\in C_c^\infty(\Omega)$ with $f \geq 0$ and $f \not \equiv 0$. By vertex equivalence \(U^*\Lambda' = \Lambda\) on \(X(\Omega)\) with $f_1=\dots=f_p=f$,
+\begin{align}
+  \lambda \int_\Omega f^p \, dx = \lambda' \int_{\Omega'} \left(c f \circ Q \right)^p \, dx = \lambda' c^p \int_\Omega f^p \, dx.
+\end{align}
+
+Since \(f\) was arbitrary, it follows that $\lambda = c^p \lambda'$. Since $\lambda,\lambda'>0$ by assumption, it must be that $c^p=1$. Thus, $\lambda=\lambda'$. Finally, define $R:=Q^{-1}\in E(d)$. Thus, $\Omega'=R\Omega$. Since \(R\) is a homeomorphism and homeomorphisms also preserve boundaries, \(\Gamma' = R \Gamma\).
+\end{proof}
+
+\begin{remark}
+Since $U$ is unitary, the constant $c \in \R \setminus \{0\}$ found at the end of the proof of Theorem~\ref{thm:rigidity} must satisfy $c = \pm 1$. Since the $p$-vertex is preserved, we have $c=1$ when $p$ is odd. When \(p\) is even, both signs remain possible. This ambiguity for even $p$ reflects the global $\mathbb Z_2$ symmetry $\phi \mapsto -\phi$ of the $\phi^p$ interaction. For odd $p$, this symmetry is broken, and the vertex data distinguish the two signs.
+\end{remark}
+
+\begin{corollary}[Rigidity up to sets of zero capacity]
+\label{cor:capacity}
+Let $\Omega, \Omega' \subset \R^d$ be bounded domains, and let $\lambda, \lambda' > 0$. Suppose that $(\Omega, \lambda)$ and $(\Omega', \lambda')$ are spectral--vertex equivalent for an integer $p\geq3$. Then $\lambda = \lambda'$ and there exists a rigid motion $R\in E(d)$ such that
+\begin{align}
+    \widetilde\Omega' = R\widetilde\Omega, \qquad \operatorname{cap}(\Omega' \triangle R \Omega) = 0,
+\end{align}
+where $\triangle$ denotes symmetric difference.
+\end{corollary}
+
+\begin{proof}
+By \cite[Section~6]{AK}, every open set $\Omega \subseteq \R^d$ admits a unique capacity-regular hull $\widetilde\Omega \subseteq \R^d$ such that $\Omega \subseteq \widetilde\Omega$ and $\operatorname{cap}(\widetilde\Omega \setminus \Omega) = 0$. In particular, this implies \(L^2(\widetilde\Omega) = L^2(\Omega)\) and \(-\Delta_{\widetilde\Omega} = -\Delta_{\Omega}\). Since the Laplace operators coincide, we may choose the same real orthonormal eigenbasis \(\{u_n\}\) for both. As such, \(\Omega\) and \(\widetilde\Omega\) share the same spectrum. Since \(\widetilde\Omega \setminus \Omega\) has zero Lebesgue measure, we also have that
+\begin{align}
+    \Lambda_{\widetilde\Omega, \, i_1\cdots i_p} = \lambda \int_{\widetilde\Omega} u_{i_1} \cdots u_{i_p} \, dx = \lambda \int_\Omega u_{i_1} \cdots u_{i_p} \, dx = \Lambda_{\Omega, \, i_1\cdots i_p}.
+\end{align}
+Therefore, \((\Omega,\lambda)\) and \((\widetilde\Omega,\lambda)\) are spectral--vertex equivalent.
+
+Now, let $\widetilde\Omega$ and $\widetilde\Omega'$ denote the unique capacity-regular hulls of $\Omega$ and $\Omega'$, respectively. Since \(\widetilde\Omega \subset \overline{\Omega}\) and \(\widetilde\Omega' \subset \overline{\Omega}'\), the hulls are bounded. From the preceding argument, $(\widetilde\Omega, \lambda)$ and $(\widetilde\Omega',\lambda')$ are spectral--vertex equivalent. By the rigidity theorem, $\lambda = \lambda'$ and $\widetilde\Omega' = R\widetilde\Omega$ for some $R\in E(d)$. Thus, the symmetric difference is given by
+\begin{align}
+    \Omega'\triangle R\Omega = (\Omega' \setminus R\Omega) \cup (R\Omega \setminus \Omega') \subseteq R(\widetilde\Omega \setminus \Omega) \cup (\widetilde\Omega' \setminus \Omega').
+\end{align}
+
+By subadditivity and the invariance of capacity under rigid motions,
+\begin{align}
+    \operatorname{cap}(\Omega'\triangle R\Omega) &\leq \operatorname{cap}(\widetilde\Omega\setminus\Omega) + \operatorname{cap}(\widetilde\Omega'\setminus\Omega') = 0.
+\end{align}
+\end{proof}
+
+\begin{remark}
+This corollary shows that the spectral--vertex data determine the shape of an arbitrary bounded domain up to rigid motion and sets of zero capacity. This ambiguity cannot be avoided; removing a closed set of zero capacity, such as a single point in two dimensions, changes neither the Dirichlet spectrum nor the interaction vertex coefficients. In this sense, regularity in capacity is the weakest domain-regularity assumption under which exact geometric rigidity holds for bounded domains.
+\end{remark}
+
+\section{Reconstruction Procedure}
+\label{sec:recon}
+
+We now present a reconstruction procedure that recovers the coupling constant $\lambda$ and determines the boundary $\Gamma$ of a drum $(\Omega,\lambda)$ up to congruence. This procedure also provides a second proof of the rigidity theorem.
+
+The procedure does not assume any knowledge of the shape of $\Omega$. Its only inputs are the eigenvalues $\{\omega_n\}$ and the \(p\)-vertex coefficients $\{\Lambda_{i_1 \cdots i_p}\}$, computed in some real orthonormal eigenbasis. The corresponding eigenfunctions $u_n$ themselves are not part of the data. We therefore distinguish between the abstract energy eigenstates and their position representations using bra-ket notation.
+
+\paragraph{Notation.} Fix some integer \(p \geq 3\) and define \(q := p-2\). For a multi-index \(K := (k_1, \ldots, k_q) \in \mathbb{N}^q\), define
+\begin{align}
+    \omega_K := \omega_{k_1} + \cdots + \omega_{k_q}, \qquad u_K := u_{k_1} \cdots u_{k_q}, \qquad [L]^q := \{K \in \mathbb{N}^q \, : \, k_1, \ldots, k_q \leq L\}.
+\end{align}
+Additionally, the \(p\)-vertex coefficients can be written as
+\begin{align}
+    \Lambda_{ijK} := \Lambda_{ijk_1...k_q} = \lambda \int_\Omega u_i u_j u_K \, dx.
+\end{align}
+
+\paragraph{Energy basis.} Let $\mathcal E$ be a separable real Hilbert space with a countable orthonormal basis $\{\ket{n}\}$, for example $\ell^2(\mathbb N)$ with its standard basis. We may think of $\ket{n}$ as the abstract $n$-th eigenmode, with eigenvalue $\omega_n$. An arbitrary vector $\ket{\psi}\in\mathcal E$ can be expanded as
+\begin{align}
+    \ket{\psi} = \sum_n \bra{n}\ket{\psi}\ket{n},
+\end{align}
+where the real numbers $\bra{n}\ket{\psi}$ are its amplitudes in the energy basis. The resolution of the identity is
+\begin{align}
+    \mathbb I = \sum_n \ket{n}\bra{n},
+\end{align}
+and the inner product on \(\mathcal{E}\) can be written as
+\begin{align}
+    \bra{\phi}\ket{\psi} = \sum_n \bra{\phi}\ket{n}\bra{n}\ket{\psi}.
+\end{align}
+
+Additionally, any bounded operator $T$ on $\mathcal E$ is determined by its matrix elements $\bra{i}T\ket{j}$ in this basis, since $T\ket{j}=\sum_i\bra{i}T\ket{j}\ket{i}$ for every $j$.
+
+\paragraph{Position representation.} Since $\{\ket{n}\}$ and $\{u_n\}$ are orthonormal bases of $\mathcal E$ and $\Hilb$, respectively, there is a unique unitary map \(W: \mathcal{E} \to \Hilb\) with \(W\ket{n} = u_n\). For any $\ket{\psi} \in \mathcal E$, we define its position representation to be
+\begin{align}
+    \bra{x}\ket{\psi} := (W\ket{\psi})(x).
+\end{align}
+This expression is defined for almost every $x\in\Omega$. Inserting the resolution of the identity gives
+\begin{align}
+    \bra{x}\ket{\psi} = \sum_n \bra{x}\ket{n}\bra{n}\ket{\psi},
+\end{align}
+where the series converges in $L^2(\Omega)$, but not necessarily pointwise. By interior elliptic regularity, each Dirichlet eigenfunction has a smooth representative on $\Omega$, so that \(u_n(x) = \bra{x}\ket{n}\) pointwise for all \(x\in\Omega\). Thus, the eigenfunctions $u_n(x)=\bra{x}\ket{n}$ are not only the position representations of the abstract eigenstates \(\ket{n}\), but also the matrix elements of the change of basis from the energy eigenbasis to the position representation.
+
+Since $W$ is unitary, the inner product takes the position-space form
+\begin{align}
+    \bra{\phi}\ket{\psi} = \langle W\phi, W\psi\rangle_{L^2(\Omega)} = \int_\Omega \bra{\phi}\ket{x}\bra{x}\ket{\psi}\,dx.
+\end{align}
+
+The notation $\bra{x}\ket{\psi}$ refers only to the evaluation of $W\ket{\psi}$ at $x$. The symbol \(\bra{x}\) is not a bounded functional on $\mathcal E$, nor is $\ket{x}$ a vector in $\mathcal E$. Since we have not set up a rigged Hilbert space, $\bra{x}$ and $\ket{x}$ do not denote generalized position states.
+
+\paragraph{Spectral--vertex data.} The unitary $W$ allows us to represent the Dirichlet Laplace operator and the interaction vertex in the abstract
+Hilbert space $\mathcal E$. The Dirichlet Laplace operator becomes the diagonal operator
+\begin{align}
+    A := W^{-1}(-\Delta)W, \qquad A\ket{n}=\omega_n\ket{n},
+\end{align}
+and the interaction vertex \(\Lambda\) becomes the $p$-linear form $W^*\Lambda$ on $W^{-1}X(\Omega)$, defined by
+\begin{align}
+    (W^*\Lambda)(\ket{\psi_1}, \ldots, \ket{\psi_p}) := \Lambda(W\ket{\psi_1}, \ldots, W\ket{\psi_p}).
+\end{align}
+
+Thus, the given spectral--vertex data are precisely
+\begin{align}
+    \omega_n=\bra{n}A\ket{n}, \qquad \Lambda_{i_1\cdots i_p} = (W^*\Lambda)(\ket{i_1}, \ldots, \ket{i_p}).
+\end{align}
+
+Additionally, for each multi-index $K \in \mathbb N^q$, the vertex coefficients $\{\Lambda_{ijK}\}_{i,j}$ determine a bounded operator $V_K$ on $\mathcal E$. Indeed, the bounded multiplication operator $\lambda M_{u_K}$ on $\Hilb$ corresponds to the operator \(V_K := W^{-1}(\lambda M_{u_K})W\). The matrix elements of each operator \(V_K\) are given by
+\begin{align}
+    \bra{i}V_K\ket{j} = \lambda\int_\Omega u_i\,u_K\,u_j\,dx = \Lambda_{ijK}.
+\end{align}
+Since bounded operators are uniquely determined by their matrix elements, each $V_K$ is determined entirely by the given data. Moreover, the operators $\{V_K\}_K$ are self-adjoint and commute pairwise since they are unitarily equivalent to real multiplication operators. Thus, the $p$-vertex coefficients encode multiplication by products of $q$ eigenfunctions, without requiring knowledge of the eigenfunctions themselves.
+
+Although each drum has its own Hilbert space $L^2(\Omega)$, a choice of eigenbasis identifies it with the same abstract space $\mathcal E$ through the unitary map \(W\). For another drum $\Omega'$ with corresponding unitary $W'$, the map
+\begin{align}
+    U=W'W^{-1}:L^2(\Omega)\to L^2(\Omega')
+\end{align}
+is a unitary that satisfies $Uu_n=u_n'$, as in the proof of Theorem~\ref{thm:rigidity}. Consequently, two drums are spectral--vertex equivalent precisely when their eigenbases can be chosen so that they give the same diagonal operator $A$ and the same family of operators $\{V_K\}_K$ on $\mathcal E$.
+
+\subsection{The procedure}
+\label{ssec:procedure}
+
+The basic idea behind the reconstruction procedure is to recover the \(q\)-fold products of transition amplitudes $\{u_K(x)\}_K$ and then determine their geometry. Each point $x \in \Omega$ carries an array of such products:
+\begin{align}
+    \iota(x) := \{\lambda u_K(x)\}_{K \in \N^q} \in \R^{\N^q}.
+\end{align}
+
+The arrays and the coordinates $x$ that label them are unknown. The operators $V_K$ allow us to recover the arrays as approximate joint eigenvalues. We then use the heat kernel to recover local distances and the distance to the boundary.
+
+The procedure has five steps. We first construct a space of candidate points. We then recover local distances from the heat kernel and determine the coupling constant. The distance to the boundary identifies which of the candidate points correspond to interior points of the drum. Finally, we embed these points into $\R^d$ and recover the boundary.
+
+\paragraph{Step 1: Candidate points.} For any $K \in \N^q$, let $V_K$ be the bounded operator on $\mathcal E$ with matrix elements $\bra{i} V_K \ket{j} = \Lambda_{ijK}$. An array $\xi \in \R^{\N^q}$ is an approximate joint eigenvalue of the family of operators $\{V_K\}_K$ if, for all $L \in \N$ and $\varepsilon > 0$, there exists a unit vector $\ket{\psi} \in \E$ such that
+\begin{align}
+    \sum_{K\in[L]^q} \|(V_K-\xi_K)\ket{\psi}\|^2 < \varepsilon.
+\end{align}
+Such a vector \(\ket{\psi}\) is called an $(L,\varepsilon)$-approximate joint eigenvector with eigenvalue $\xi$. Equivalently, we may define
+\begin{align}
+    m_L(\xi) := \inf_{\substack{\ket{\psi} \in \mathcal E, \\ \|\psi\|=1}} \left( \sum_{K\in[L]^q}\bigl\|(V_K-\xi_K)\ket{\psi}\bigr\|^2 \right).
+\end{align}
+The approximate joint eigenvalue condition is then $m_L(\xi) = 0$ for every $L\in\N$. We define the set of candidate points by
+\begin{align}
+    \Sigma := \left\{\xi \in \R^{\N^q} \, : \, m_L(\xi) = 0 \ \forall L \in \N\right\},
+\end{align}
+equipped with the product topology induced from $\R^{\N^q}$.
+%We write \(\R^{\mathbb N^q}\) for the space of arrays \(\xi = \{\xi_K\}_{K \in \mathbb N^q}\) equipped with the product topology. Since \(\mathbb N^q\) is countable, this topology is induced by a metric, which we denote by \(\varrho\). Hence, closures, continuity, and compactness can all be described by sequences, with convergence meaning coordinatewise convergence.
+
+\paragraph{Step 2: Heat kernel, local distance, and coupling constant.} For any $\xi, \eta \in \Sigma$ and $t>0$, define the functions
+\begin{align}
+  k_t(\xi, \eta) := \sum_{K\in\N^q} e^{-t \omega_K} \xi_K \eta_K, \qquad \rho(\xi, \eta) := \left(\liminf_{t \to 0}
+    \left(-\frac{4t}{q} \log k_t(\xi,\eta)\right)\right)^{1/2},
+\end{align}
+with the convention that $\log(0) = -\infty$. Lemma~\ref{lem:pairing} shows that the series converges absolutely, that $k_t\geq0$ on $\Sigma\times\Sigma$, and that the $\liminf$ is nonnegative. The coupling constant is recovered using
+\begin{align}
+    \hat\lambda := \sup_{\xi \in \Sigma}\left( \limsup_{t \to 0} \left((4\pi t)^{dq/2} k_t(\xi, \xi)\right)^{1/2}\right).
+\end{align}
+Proposition~\ref{prop:coupling} shows that $\hat\lambda=\lambda$.
+
+\paragraph{Step 3: Distance to the boundary and interior points.} For any array \(\xi \in \Sigma\), define
+\begin{align}
+  \hat\delta(\xi) := \left(\liminf_{t \to 0} \left(-t \log\left(1-(4\pi t)^{d/2}\left(\frac{k_t(\xi, \xi)}{\hat\lambda^{2}}\right)^{1/q} \right)\right)\right)^{1/2}.
+\end{align}
+By Proposition~\ref{prop:coupling}, $\hat\delta \in [0, \infty]$ with the convention that $\log(0) = -\infty$. Corollary~\ref{cor:interior} shows that, if \(\xi\) corresponds to an interior point of \(\Omega\), then $\hat\delta$ is equal to the distance to the boundary $\Gamma$. Similarly, Proposition~\ref{prop:cluster} shows that, if \(\xi\) corresponds to a boundary cluster point, then $\hat\delta = 0$. We therefore define the set of reconstructed interior points to be
+\begin{align}
+    \mathcal X := \{\xi\in\Sigma:\hat\delta(\xi)>0\}.
+\end{align}
+
+\paragraph{Step 4: Embedding.} For all $\xi \in \mathcal X$ and $r > 0$, define the open ball
+\begin{align}
+    B_\rho(\xi, r) := \{\eta \in \mathcal X:\rho(\xi, \eta) <r \}.
+\end{align}
+
+A local $\rho$-isometry is a map $\Theta: \mathcal X \to \R^d$ such that, for all \(\xi \in \mathcal X\), there exists a radius \(r > 0\) with $|\Theta(\eta)-\Theta(\eta')| = \rho(\eta,\eta')$ for all $\eta, \eta' \in B_\rho(\xi, r)$. Many such maps \(\Theta\) may exist. Proposition~\ref{prop:pieces} shows how such a map can be assembled by gluing together local charts, which can be chosen canonically to be
+\begin{align}
+    U_\xi := B_\rho(\xi, \hat\delta(\xi)).
+\end{align}
+
+Corollary~\ref{cor:interior} and Lemma~\ref{lem:pairing}(c) show that $U_\xi$ corresponds to the Euclidean ball centred at the associated point of $\Omega$ with radius equal to its distance to the boundary.
+
+\paragraph{Step 5: Domain and boundary.}
+
+Using the embedding $\Theta: \mathcal X \to \R^d$, for all \(w \in \R^d\), define the function
+\begin{align}
+  \hat F(w) := \sup_{\xi \in \mathcal X} \left(\hat \delta(\xi) - |w -\Theta(\xi)|\right).
+\end{align}
+
+We then recover the domain and its boundary using
+\begin{align}
+    \hat\Omega &:= \{w \in \R^d \, : \, \hat F(w) > 0\} = \bigcup_{\xi \in \mathcal X} B\left(\Theta(\xi), \hat \delta(\xi)\right), \\ \hat\Gamma &:= \{w \in \R^d \, : \, \hat F(w) = 0\}.
+\end{align}
+
+The output of the procedure is \(\hat\lambda\), \(\hat\Omega\), and \(\hat\Gamma\).
+
+\begin{theorem}
+\label{thm:recon}
+Let $\Omega \subset \R^d$ be a bounded domain that is regular in capacity, and let $\lambda>0$. Each step of the reconstruction procedure outlined in Subsection~\ref{ssec:procedure} is well-defined and uses only the given spectral--vertex data. Moreover,
+\begin{enumerate}[label=(\roman*)]
+    \item The recovered coupling constant satisfies $\hat\lambda = \lambda$.
+    \item $\mathcal X = \iota(\Omega)$, where $\iota(x) := \{\lambda u_K(x)\}_{K\in\N^q}$, and $\iota: \Omega \to \mathcal X$ is a homeomorphism.
+    \item For every $x\in\Omega$, the \(\liminf\) defining $\hat\delta(\iota(x))$ is a limit and equals $\dist(x, \Gamma)$.
+    \item For any local $\rho$-isometry $\Theta$, there exists a unique rigid motion $R\in E(d)$ such that $\Theta(\iota(x)) = Rx$ for all $x\in\Omega$. In particular, \(\Theta(\mathcal X) = R\Omega\).
+    \item The function $\hat F: \R^d \to \R$ equals $F \circ R^{-1}$, where $F$ is the signed distance to $\Gamma$, positive inside \(\Omega\). Hence, $\hat \Omega = \Theta(\mathcal X) = R\Omega$ and $\hat\Gamma = R\Gamma$.
+\end{enumerate}
+\end{theorem}
+
+The proof of Theorem~\ref{thm:recon} occupies the remainder of this section.
+
+\subsection{Required Lemmas}
+\label{ssec:required}
+
+Throughout this subsection, $\Omega \subset \R^d$ is a bounded open set with boundary $\Gamma$. Unless otherwise stated, no boundary regularity condition is assumed.
+
+\subsubsection{Eigenfunctions and the Heat Kernel}
+\label{sssec:facts}
+
+Let $p_t$ denote the Dirichlet heat kernel associated with $-\Delta$, so that, for $t>0$ and $f\in L^2(\Omega)$,
+\begin{align}
+    (e^{t\Delta}f)(x) = \int_\Omega p_t(x,y)f(y)\,dy
+\end{align}
+for almost every $x\in\Omega$. Similarly, define the free heat kernel associated with \(-\Delta_{\R^d}\) by
+\begin{align}
+    G_t(r) := (4\pi t)^{-d/2}e^{-r^2/(4t)}.
+\end{align}
+
+By domain monotonicity,
+\begin{align}
+    0 \leq p_t(x,y) \leq G_t(|x-y|)
+\end{align}
+for almost every $x,y\in\Omega$ \cite[\S2.1]{D}. % (not sure if citation is needed here)
+
+\begin{lemma}[Eigenfunction and heat-trace bounds]
+\label{lem:eigen}
+For every \(n \in \mathbb{N}\), the Dirichlet eigenfunction $u_n$ has a smooth representative on $\Omega$ satisfying
+\begin{align}
+    |u_n(x)|^2 \leq \left(\frac{e\omega_n}{2\pi d}\right)^{d/2}
+\end{align}
+for all $x\in\Omega$. Moreover, for every $t>0$,
+\begin{align}
+    \sum_n e^{-t\omega_n} \leq \frac{|\Omega|}{(4\pi t)^{d/2}},
+    \qquad
+    \sum_n \omega_n^{d/2}e^{-t\omega_n} < \infty.
+\end{align}
+In particular, every product $u_K$ is bounded, and every vertex coefficient \(\Lambda_{ijK}\) is finite.
+\end{lemma}
+
+\begin{proof}
+By interior elliptic regularity, each $u_n$ has a smooth representative on $\Omega$. Since $e^{t\Delta}u_n=e^{-t\omega_n}u_n$, by domain monotonicity and Cauchy--Schwarz, we have
+\begin{align}
+    |u_n(x)| &= e^{t\omega_n} \left|\int_\Omega p_t(x,y)u_n(y)\,dy\right| \\
+    &\leq e^{t\omega_n} \int_\Omega G_t(|x-y|)|u_n(y)|\,dy\\
+    &\leq e^{t\omega_n} \left(\int_{\R^d}G_t(|x-y|)^2\,dy\right)^{1/2}
+      \|u_n\|_2
+\end{align}
+for almost every $x\in\Omega$. Since $\|u_n\|_2=1$, choosing $t = d/(4\omega_n)$ gives
+\begin{align}
+    |u_n(x)|^2 \leq \left(\frac{e\omega_n}{2\pi d}\right)^{d/2}.
+\end{align}
+Since $u_n$ is continuous, this bound holds for every $x\in\Omega$. Since \(\{u_n\}\) is also an orthonormal basis of \(L^2(\Omega)\), Bessel's inequality gives
+\begin{align}
+    \sum_n e^{-t\omega_n}|u_n(x)|^2 &= \sum_n \left|\int_\Omega p_{t/2}(x,y) u_n(y) \, dy\right|^2\\
+    &\leq \int_\Omega p_{t/2}(x,y)^2 \, dy \\
+    &\leq \int_{\mathbb R^d}G_{t/2}(|x-y|)^2 \, dy \\
+    &= G_t(0) = \frac1{(4\pi t)^{d/2}}
+\end{align}
+for almost every $x\in\Omega$. Integrating over $\Omega$ and using $\|u_n\|_2=1$, the monotone convergence theorem gives
+\begin{align}
+    \sum_n e^{-t\omega_n} = \int_\Omega\sum_n e^{-t\omega_n}|u_n(x)|^2\,dx \leq \frac{|\Omega|}{(4\pi t)^{d/2}}.
+\end{align}
+This is Kac's inequality \cite{Kac}; see also \cite[(1)]{GW}. Additionally, $\omega^{d/2}e^{-t\omega/2}\leq(d/(et))^{d/2}$ for every $\omega>0$. Thus,
+\begin{align}
+    \sum_n\omega_n^{d/2}e^{-t\omega_n}
+    \leq\left(\frac d{et}\right)^{d/2}\sum_ne^{-t\omega_n/2}<\infty.
+\end{align}
+Finally, boundedness of the eigenfunctions implies boundedness of every $u_K$. Since $\Omega$ has finite measure, every vertex coefficient is finite as well.
+\end{proof}
+
+For $x\in\Omega$, we write
+\begin{align}
+    \delta(x) := \dist(x,\Gamma) = \dist(x,\R^d\setminus\Omega)
+\end{align}
+for the distance to the boundary. The preceding bounds allow us to use the spectral expansion of the heat kernel pointwise. They also justify the sums over multi-indices that occur in Step~2 of the reconstruction procedure.
+
+\begin{lemma}[Heat-kernel expansion and local asymptotics]
+\label{lem:heat}
+For every $t>0$, the series
+\begin{align}
+  p_t(x,y)=\sum_ne^{-t\omega_n}u_n(x)u_n(y)
+\end{align}
+converges absolutely and uniformly on $\Omega\times\Omega$. Its sum is a continuous representative of the Dirichlet heat kernel, which we use throughout. Moreover:
+\begin{enumerate}[label=(\alph*)]
+\item For all $x,y\in\Omega$,
+\begin{align}
+  0\le p_t(x,y)\le G_t(|x-y|).
+\end{align}
+\item Let
+\begin{align}
+  P_d(s):=\sum_{j=1}^d\frac{2^j}{(j-1)!}\,s^{j-1},
+\end{align}
+a polynomial with positive coefficients. Suppose that $[x,y]\subset\Omega$, and let
+\begin{align}
+  r:=\dist([x,y],\R^d\setminus\Omega)>0.
+\end{align}
+Then, for every $t>0$,
+\begin{align}
+  p_t(x,y)\ge G_t(|x-y|)\left(1-P_d\left(\frac{r^2}{t}\right)e^{-r^2/t}\right).
+\end{align}
+Consequently,
+\begin{align}
+  (4\pi t)^{d/2}e^{|x-y|^2/(4t)}p_t(x,y)\longrightarrow1,
+  \qquad
+  -4t\log p_t(x,y)\longrightarrow|x-y|^2
+\end{align}
+as $t\to0$. This includes the case $x=y$, with $r=\delta(x)$. In particular, $p_t(x,x)>0$ for all sufficiently small $t$.
+\item For every integer $q\ge1$,
+\begin{align}
+  \sum_{K\in\N^q}e^{-t\omega_K}u_K(x)u_K(y)=p_t(x,y)^q,
+\end{align}
+with absolute and uniform convergence on $\Omega\times\Omega$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+By Lemma~\ref{lem:eigen},
+\begin{align}
+  |e^{-t\omega_n}u_n(x)u_n(y)|\le e^{-t\omega_n}\left(\frac{e\,\omega_n}{2\pi d}\right)^{d/2},
+\end{align}
+and the right-hand side is summable. Hence, by the Weierstrass test, the series converges absolutely and uniformly on $\Omega\times\Omega$. Since every summand is continuous, its sum is continuous. By the spectral expansion of $e^{t\Delta}$, this sum agrees almost everywhere with the Dirichlet heat kernel.
+
+(a) The Gaussian upper bound holds almost everywhere by domain monotonicity. Since both sides are continuous, it holds for every $x,y\in\Omega$.
+
+(b) The lower bound, with this polynomial, is due to van den Berg \cite[Thm.~1.1]{vdB}; it is restated in this form in \cite[(1.1)]{LS}. The estimate follows by comparing $\Omega$ with a neighbourhood of the segment $[x,y]$ and applying domain monotonicity \cite[Cor.~2.2]{vdB}. Thus, no regularity of $\Gamma$ is required. The exponentially small correction corresponds to Brownian bridges that leave this neighbourhood.
+
+To obtain the limits, define
+\begin{align}
+  a_t:=(4\pi t)^{d/2}e^{|x-y|^2/(4t)}p_t(x,y).
+\end{align}
+The upper and lower bounds imply
+\begin{align}
+  1-P_d(r^2/t)e^{-r^2/t}\le a_t\le1.
+\end{align}
+Since $P_d$ is a polynomial, the lower bound tends to $1$, and hence $a_t\to1$. In particular, $a_t>0$ for all sufficiently small $t$. Then,
+\begin{align}
+  -4t\log p_t(x,y)=|x-y|^2+2dt\log(4\pi t)-4t\log a_t\longrightarrow|x-y|^2.
+\end{align}
+
+(c) Expanding the $q$-fold product gives
+\begin{align}
+  p_t(x,y)^q
+  =\prod_{j=1}^q\left(\sum_{k_j}e^{-t\omega_{k_j}}u_{k_j}(x)u_{k_j}(y)\right)
+  =\sum_{K\in\N^q}e^{-t\omega_K}u_K(x)u_K(y).
+\end{align}
+The same summable bound used above gives a summable product bound for this series, so the expansion is absolutely and uniformly convergent and may be summed in any order.
+\end{proof}
+
+\subsubsection{Brownian Motion and Polar Sets}
+\label{sssec:potential}
+
+Let $B$ be Brownian motion in $\R^d$ with generator $\Delta$, so that its transition density is $G_t(|x-y|)$. We write $P_y$ and $E_y$ for probability and expectation when $B$ starts at $y$. For an open set $O\subset\R^d$, let $\tau_O:=\inf\{t>0:B_t\notin O\}$ be its first exit time from $O$. For a closed set $K\subset\R^d$, we write $\tau_K:=\tau_{\R^d\setminus K}=\inf\{t>0:B_t\in K\}$ for its hitting time.
+
+\begin{definition}[Polar sets]
+A set $E\subset\R^d$ is called \emph{polar} if $\operatorname{cap}(E)=0$.
+\end{definition}
+
+If $d=1$, every nonempty set has positive capacity, since $H^1(\R)\subset C(\R)$, so the empty set is the only polar set. If $d=2$, a bounded set is polar if and only if it has logarithmic capacity zero. If $d\ge3$, a bounded set is polar if and only if it has Newtonian capacity zero. Equivalently, in dimensions $d\ge2$, a bounded Borel set $E$ is polar if and only if Brownian motion almost surely never hits $E$ at positive times, from every starting point:
+\begin{align}
+  P_x(B_t\in E\text{ for some }t>0)=0\qquad\text{for all }x\in\R^d
+\end{align}
+\cite[Ch.~2 and~4]{FOT}, \cite[Ch.~5]{AG}. If $d=1$, Brownian motion hits every point with positive probability. This characterization is used only in the remarks of Subsection~\ref{ssec:wall}.
+
+We use two facts about Brownian motion: a first-passage formula, and a lower bound for hitting probabilities that follows from a theorem of Grigor'yan and Saloff-Coste \cite{GSC}.
+
+\begin{lemma}[First-passage formula and domain monotonicity]
+\label{P:hunt}
+Let $O\subset\R^d$ be open. Let $p_t^O$ be the Dirichlet heat kernel of $O$, that is, the transition density of $B$ killed on leaving $O$. It exists and is continuous on $O\times O$ for every open $O$, bounded or not, and for bounded $O$ it is the kernel of Lemma~\ref{lem:heat}. For every $x\in O$ and $t>0$,
+\begin{align}
+  G_t(0)-p_t^O(x,x)=E_x\left[G_{t-\tau_O}(|B_{\tau_O}-x|)\,;\ \tau_O<t\right].
+\end{align}
+Moreover, if $\Omega\subset O$, then
+\begin{align}
+  p_t^\Omega(x,y)\le p_t^O(x,y)
+\end{align}
+for all $x,y\in\Omega$ and $t>0$ \cite[Ch.~2]{PS}, \cite[Ch.~2]{CZ}, \cite[\S2.1]{D}.
+\end{lemma}
+
+\begin{lemma}[Hitting a non-polar set]
+\label{P:hit}
+Let $z\in\Gamma$ and $\varepsilon\in(0,1]$, and suppose that $K:=\overline B(z,\varepsilon)\setminus\Omega$ is non-polar. There are constants $c_K>0$ and $r_0>0$, with $r_0$ depending only on $d$, such that for all $y\in\Omega$, $s\in(0,r_0]$ and $\theta\in(0,1)$,
+\begin{align}
+  P_y(\tau_K\le s)\ \ge\ c_K\,\theta\,s\,(4\pi s)^{-d/2}\exp\left(-\frac{(|y-z|+\varepsilon)^2}{4(1-\theta)s}\right).
+\end{align}
+\end{lemma}
+
+\begin{proof}
+We apply the hitting-probability estimate of Grigor'yan and Saloff-Coste \cite[Thm.~3.10]{GSC} inside a larger ball. This allows the same argument to be used in every dimension, including $d=1$ and $d=2$.
+
+Define
+\begin{align}
+    R:=2(\operatorname{diam}\Omega+1),
+    \qquad M:=B(z,R).
+\end{align}
+We regard $M$, with its flat metric, as an open Riemannian manifold without boundary. Its minimal heat kernel is the Dirichlet heat kernel $p_t^M$, and the corresponding Brownian motion is $B$ killed on leaving $M$. We write $P_y^M$ for its probability law and $\lambda_1(M)>0$ for the first Dirichlet eigenvalue of $M$.
+
+The cited theorem uses the condenser capacity
+\begin{align}
+    \operatorname{cap}(K,M):=\inf\left\{
+      \int_M|\nabla\phi|^2\,dx:
+      \begin{array}{l}
+      \phi\text{ is Lipschitz with compact support in }M,\\
+      \phi=1\text{ on }K
+      \end{array}
+    \right\}.
+\end{align}
+We first show that this capacity is positive. Let $\phi$ be admissible for $\operatorname{cap}(K,M)$ and let $\eta>0$. Extended by zero outside $M$, $(1+\eta)\phi$ belongs to $H^1(\R^d)$ and is at least $1$ on the open neighbourhood $\{\phi>(1+\eta)^{-1}\}$ of $K$. It is therefore admissible for the capacity defined in Section~\ref{sec:setting}. By the Poincar\'e inequality,
+\begin{align}
+    \operatorname{cap}(K)
+    &\leq(1+\eta)^2\left(\int_M|\nabla\phi|^2\,dx+\int_M\phi^2\,dx\right)\\
+    &\leq(1+\eta)^2\bigl(1+\lambda_1(M)^{-1}\bigr)
+      \int_M|\nabla\phi|^2\,dx.
+\end{align}
+Letting $\eta\to0$ and taking the infimum over admissible $\phi$ gives
+\begin{align}
+    \operatorname{cap}(K,M)
+    \geq\frac{\operatorname{cap}(K)}{1+\lambda_1(M)^{-1}}>0.
+\end{align}
+
+We must also verify that $M$ is non-parabolic, meaning that its Green function is finite away from the diagonal:
+\begin{align}
+    \int_0^\infty p_t^M(x,w)\,dt<\infty
+    \qquad(x\ne w).
+\end{align}
+For the integral over $(0,1)$, the Gaussian upper bound gives
+\begin{align}
+    \int_0^1p_t^M(x,w)\,dt
+    \leq\int_0^1G_t(|x-w|)\,dt<\infty.
+\end{align}
+For $t\geq1$, the semigroup property and the spectral bound for the Dirichlet heat semigroup give
+\begin{align}
+    p_t^M(x,w)
+    &=\left\langle p_{1/2}^M(x,\cdot),
+      e^{(t-1)\Delta_M}p_{1/2}^M(\cdot,w)\right\rangle\\
+    &\leq e^{-\lambda_1(M)(t-1)}
+      p_1^M(x,x)^{1/2}p_1^M(w,w)^{1/2}\\
+    &\leq e^{-\lambda_1(M)(t-1)}G_1(0).
+\end{align}
+The last expression is integrable over $[1,\infty)$, so $M$ is non-parabolic.
+
+Since $K$ is a compact subset of $M$ and $y\notin K$, we may now apply \cite[Thm.~3.10]{GSC} to obtain
+\begin{align}
+    P_y^M(\tau_K\leq s)
+    \geq\operatorname{cap}(K,M)
+      \int_0^s\inf_{a\in\partial K}p_r^M(y,a)\,dr.
+\end{align}
+Every path that hits $K$ before leaving $M$ also hits $K$ as a path in $\R^d$. Hence,
+\begin{align}
+    P_y(\tau_K\leq s)\geq P_y^M(\tau_K\leq s).
+\end{align}
+It remains to estimate $p_r^M(y,a)$ from below.
+
+For $a\in K$, we have $|a-z|\leq\varepsilon\leq1$. Additionally, since $z\in\overline\Omega$ and $y\in\Omega$, $|y-z|\leq\operatorname{diam}\Omega$. Thus, the segment $[y,a]$ lies in $\overline B(z,\operatorname{diam}\Omega+1)$, at distance at least $\operatorname{diam}\Omega+1\geq1$ from $\R^d\setminus M$. Choose $r_0>0$, depending only on $d$, such that
+\begin{align}
+    P_d(u)e^{-u}\leq\frac12
+    \qquad\text{for all }u\geq1/r_0.
+\end{align}
+Applying Lemma~\ref{lem:heat}(b) to $M$ gives, for $0<r\leq r_0$,
+\begin{align}
+    p_r^M(y,a)
+    \geq\frac12G_r(|y-a|)
+    \geq\frac12G_r(|y-z|+\varepsilon).
+\end{align}
+The second inequality follows because $|y-a|\leq|y-z|+\varepsilon$ and $G_r$ is decreasing in its radial argument.
+
+Put $\ell:=|y-z|+\varepsilon$. For $r\in[(1-\theta)s,s]$,
+\begin{align}
+    G_r(\ell)\geq(4\pi s)^{-d/2}
+      \exp\left(-\frac{\ell^2}{4(1-\theta)s}\right).
+\end{align}
+Integrating over this interval, whose length is $\theta s$, gives
+\begin{align}
+    P_y(\tau_K\leq s)
+    \geq\frac12\operatorname{cap}(K,M)\,
+    \theta s(4\pi s)^{-d/2}
+    \exp\left(-\frac{\ell^2}{4(1-\theta)s}\right).
+\end{align}
+This proves the claim with $c_K:=\frac12\operatorname{cap}(K,M)$.
+\end{proof}
+
+\subsubsection{Euclidean Rigidity}
+\label{sssec:rigidity}
+
+The heat kernel determines Euclidean distances locally. To obtain a single embedding in Step~4, we must show that locally distance-preserving maps agree with rigid motions and that these motions agree on overlaps.
+
+\begin{lemma}[Trilateration]
+\label{lem:trilateration}
+Let $A\subset\R^d$ contain $d+1$ affinely independent points. If $f\colon A\to\R^d$ preserves distances, then $f=R|_A$ for a unique rigid motion $R\in E(d)$.
+\end{lemma}
+
+\begin{proof}
+Choose affinely independent points $a_0,\ldots,a_d\in A$. By polarization,
+\begin{align}
+  \langle a_i-a_0,a_j-a_0\rangle
+  =\tfrac12\left(|a_i-a_0|^2+|a_j-a_0|^2-|a_i-a_j|^2\right).
+\end{align}
+Since $f$ preserves distances, this is also equal to
+\begin{align}
+  \langle f(a_i)-f(a_0),f(a_j)-f(a_0)\rangle.
+\end{align}
+Hence, the two families have the same Gram matrix. Since the first family is a basis, this matrix is nonsingular, and the second family is also a basis. It follows that the linear map sending $a_i-a_0$ to $f(a_i)-f(a_0)$ is orthogonal. Composing with a translation gives a rigid motion $R$ satisfying $Ra_i=f(a_i)$ for every $i$.
+
+For any $z\in A$ and every $i$, distance preservation gives
+\begin{align}
+  |Rz-f(a_i)|=|z-a_i|=|f(z)-f(a_i)|.
+\end{align}
+Subtracting the squared equation for $i=0$ from that for $i\ge1$ gives $\langle Rz-f(z),f(a_i)-f(a_0)\rangle=0$. The vectors $f(a_i)-f(a_0)$ span $\R^d$, so $Rz=f(z)$. Thus, $f=R|_A$. Uniqueness follows because two affine maps that agree on $d+1$ affinely independent points agree everywhere.
+\end{proof}
+
+\begin{lemma}[Local distance preservation]
+\label{lem:glue}
+Let $A\subset\R^d$ be nonempty, open, and connected, and let $f\colon A\to\R^d$ be locally distance-preserving. That is, for every $x\in A$, there exists an open ball $B_x$ containing $x$, with $B_x\subset A$, on which $f$ preserves distances. Then $f=R|_A$ for a unique rigid motion $R\in E(d)$.
+\end{lemma}
+
+\begin{proof}
+Every nonempty open subset of $\R^d$ contains $d+1$ affinely independent points. Hence, by Lemma~\ref{lem:trilateration}, for every $x\in A$ there exists a unique rigid motion $R_x$ such that $f=R_x$ on $B_x$.
+
+If $B_x\cap B_y\ne\emptyset$, then $R_x$ and $R_y$ agree with $f$ on this nonempty open set. By the same uniqueness, $R_x=R_y$. In particular, for every $y\in B_x$, the intersection $B_x\cap B_y$ contains $y$, so $R_y=R_x$. Thus, the assignment $x\mapsto R_x$ is locally constant. Since $A$ is connected, it is constant, and $f$ agrees with a single rigid motion on all of $A$. Uniqueness again follows from Lemma~\ref{lem:trilateration}.
+\end{proof}
+
+\subsection{Steps 1 and 2: Candidate Points and the Heat-Kernel Pairing}
+\label{ssec:points}
+
+We write $\R^{\N^q}$ for the space of arrays $\xi=\{\xi_K\}_{K\in\N^q}$, equipped with the product topology. Since $\N^q$ is countable, this topology is metrizable. Thus, convergence means coordinatewise convergence, and closures and continuity can be described using sequences.
+
+\begin{proposition}[Candidate points]
+\label{prop:sigma}
+$\Sigma=\operatorname{cl}\bigl(\iota(\Omega)\bigr)$, the closure being taken in $\R^{\N^q}$ with the product topology.
+\end{proposition}
+
+\begin{proof}
+Fix $\xi\in\R^{\N^q}$ and $L\in\N$, and define
+\begin{align}
+    h_L(x):=\sum_{K\in[L]^q}(\lambda u_K(x)-\xi_K)^2.
+\end{align}
+This is a bounded, continuous function on $\Omega$. We first show that
+\begin{align}
+    m_L(\xi)=\inf_{x\in\Omega}h_L(x).
+\end{align}
+For any unit vector $\ket{\psi}\in\E$, put $f:=W\ket{\psi}$. Since $W$ is unitary and $V_K=W^{-1}(\lambda M_{u_K})W$,
+\begin{align}
+    \sum_{K\in[L]^q}\|(V_K-\xi_K)\ket{\psi}\|^2
+    &=\sum_{K\in[L]^q}\|(\lambda u_K-\xi_K)f\|_2^2\\
+    &=\int_\Omega h_L(x)f(x)^2\,dx
+    \geq\inf_\Omega h_L.
+\end{align}
+Taking the infimum over unit vectors gives $m_L(\xi)\geq\inf_\Omega h_L$.
+
+Conversely, fix $x\in\Omega$ and choose $r>0$ with $B(x,r)\subset\Omega$. Consider the unit vector whose position representation is
+\begin{align}
+    f_r:=|B(x,r)|^{-1/2}\mathbf1_{B(x,r)}.
+\end{align}
+Then
+\begin{align}
+    m_L(\xi)\leq\frac1{|B(x,r)|}\int_{B(x,r)}h_L(y)\,dy
+    \longrightarrow h_L(x)
+\end{align}
+as $r\to0$, by continuity of $h_L$. Since $x$ was arbitrary, the reverse inequality follows, proving the identity.
+
+Suppose now that $\xi=\lim_m\iota(x_m)$ for some sequence $x_m\in\Omega$. For each fixed $L$, coordinatewise convergence gives $h_L(x_m)\to0$, so $m_L(\xi)=0$. Thus, $\xi\in\Sigma$.
+
+Conversely, suppose $m_L(\xi)=0$ for every $L$. Choose $x_L\in\Omega$ such that $h_L(x_L)<1/L$. For a fixed multi-index $K=(k_1,\ldots,k_q)$ and every $L\geq\max_i k_i$,
+\begin{align}
+    |\lambda u_K(x_L)-\xi_K|^2\leq h_L(x_L)<\frac1L.
+\end{align}
+Hence, $\iota(x_L)\to\xi$ coordinatewise. Since the product topology is metrizable, the two implications give $\Sigma=\operatorname{cl}(\iota(\Omega))$.
+\end{proof}
+
+\begin{lemma}[Heat-kernel pairing]
+\label{lem:pairing}
+\begin{enumerate}[label=(\alph*)]
+    \item For every $t>0$, the series defining $k_t$ converges absolutely and uniformly on $\Sigma\times\Sigma$, and its sum is continuous in the product topology. For all $x,y\in\Omega$,
+    \begin{align}
+        k_t(\iota(x),\iota(y))=\lambda^2p_t(x,y)^q.
+    \end{align}
+    Moreover, for all $\xi,\eta\in\Sigma$,
+    \begin{align}
+        0\leq k_t(\xi,\eta)\leq\lambda^2(4\pi t)^{-dq/2}.
+    \end{align}
+    In particular, the liminf defining $\rho$ is nonnegative.
+    \item For all $x,y\in\Omega$,
+    \begin{align}
+        \rho(\iota(x),\iota(y))\geq|x-y|,
+    \end{align}
+    with equality whenever $[x,y]\subset\Omega$.
+    \item The map $\iota$ is continuous and injective. For every $x\in\Omega$ and $0<r\leq\delta(x)$,
+    \begin{align}
+        \{\eta\in\iota(\Omega):\rho(\iota(x),\eta)<r\}
+        =\iota(B(x,r)).
+    \end{align}
+    Additionally, for all $y,y'\in B(x,r)$,
+    \begin{align}
+        \rho(\iota(y),\iota(y'))=|y-y'|.
+    \end{align}
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(a) By Lemma~\ref{lem:eigen}, the coordinate bound
+\begin{align}
+    |\xi_K|\leq\lambda\prod_{i=1}^q
+      \left(\frac{e\omega_{k_i}}{2\pi d}\right)^{d/4}
+\end{align}
+holds for $\xi\in\iota(\Omega)$. By Proposition~\ref{prop:sigma}, it also holds on $\Sigma$. Therefore,
+\begin{align}
+    \sum_Ke^{-t\omega_K}|\xi_K\eta_K|
+    \leq\lambda^2\left(
+      \sum_ne^{-t\omega_n}\left(\frac{e\omega_n}{2\pi d}\right)^{d/2}
+    \right)^q<\infty,
+\end{align}
+uniformly for $\xi,\eta\in\Sigma$. Each summand is continuous in the product topology, so the sum is continuous as well.
+
+For $x,y\in\Omega$, Lemma~\ref{lem:heat}(c) gives
+\begin{align}
+    k_t(\iota(x),\iota(y))
+    &=\lambda^2\sum_Ke^{-t\omega_K}u_K(x)u_K(y)
+    =\lambda^2p_t(x,y)^q.
+\end{align}
+Since $0\leq p_t(x,y)\leq G_t(0)$ by Lemma~\ref{lem:heat}(a), it follows that
+\begin{align}
+    0\leq k_t(\iota(x),\iota(y))\leq\lambda^2G_t(0)^q.
+\end{align}
+By Proposition~\ref{prop:sigma}, $\iota(\Omega)\times\iota(\Omega)$ is dense in $\Sigma\times\Sigma$. Thus, continuity extends both bounds to $\Sigma\times\Sigma$. Since $G_t(0)=(4\pi t)^{-d/2}$, this proves the claimed bounds. Consequently,
+\begin{align}
+    -\frac{4t}{q}\log k_t(\xi,\eta)
+    \geq-\frac{8t}{q}\log\lambda+2dt\log(4\pi t).
+\end{align}
+The right-hand side tends to zero, proving that the liminf is nonnegative.
+
+(b) By part (a),
+\begin{align}
+    -\frac{4t}{q}\log k_t(\iota(x),\iota(y))
+    =-4t\log p_t(x,y)-\frac{8t}{q}\log\lambda.
+\end{align}
+The term involving $\lambda$ tends to zero. The Gaussian upper bound gives
+\begin{align}
+    -4t\log p_t(x,y)\geq|x-y|^2+2dt\log(4\pi t),
+\end{align}
+so $\rho(\iota(x),\iota(y))\geq|x-y|$. If $[x,y]\subset\Omega$, the segment is compact and has positive distance from the complement. Lemma~\ref{lem:heat}(b) then gives equality.
+
+(c) Every coordinate $\lambda u_K$ is continuous, so $\iota$ is continuous in the product topology. Suppose $\iota(x)=\iota(y)$. Part (b), including its equality statement at $x=y$, gives
+\begin{align}
+    |x-y|\leq\rho(\iota(x),\iota(y))
+    =\rho(\iota(x),\iota(x))=0.
+\end{align}
+Thus, $x=y$, and $\iota$ is injective.
+
+Now let $0<r\leq\delta(x)$. The ball $B(x,r)$ lies in $\Omega$ and is convex, so part (b) gives
+\begin{align}
+    \rho(\iota(y),\iota(y'))=|y-y'|
+    \qquad(y,y'\in B(x,r)).
+\end{align}
+In particular, $\iota(B(x,r))$ lies in the set on the left-hand side of the claimed set equality. Conversely, if $\rho(\iota(x),\iota(y))<r$, the lower bound in part (b) gives $|x-y|<r$. This proves the reverse inclusion.
+\end{proof}
+
+The geometric quantities do not depend on an overall scale of the arrays. Indeed, replacing every array by $c$ times itself, with $c\ne0$, multiplies $k_t$ by $c^2$ and $\hat\lambda$ by $|c|$. The factor $c^2$ makes no contribution to the limit defining $\rho$, and it cancels against $\hat\lambda^2$ in the definition of $\hat\delta$. Thus, both $\rho$ and $\hat\delta$ are unchanged under the corresponding identification of candidates.
+
+\begin{proposition}[Coupling]
+\label{prop:coupling}
+$\hat\lambda=\lambda$. Consequently, for every $\xi\in\Sigma$ and $t>0$,
+\begin{align}
+  \hat D_t(\xi):=1-(4\pi t)^{d/2}\left(\frac{k_t(\xi,\xi)}{\hat\lambda^{2}}\right)^{1/q}\in[0,1],
+\end{align}
+and $\hat D_t(\iota(x))=D_t(x):=1-(4\pi t)^{d/2}p_t(x,x)$ for $x\in\Omega$.
+\end{proposition}
+
+\begin{proof}
+For any $\xi\in\Sigma$ and $t>0$, Lemma~\ref{lem:pairing}(a) gives
+\begin{align}
+    (4\pi t)^{dq/2}k_t(\xi,\xi)\leq\lambda^2.
+\end{align}
+Taking the square root, the limsup as $t\to0$, and the supremum over $\xi$ yields $\hat\lambda\leq\lambda$.
+
+For the reverse inequality, fix any $x\in\Omega$. By Lemmas~\ref{lem:pairing}(a) and~\ref{lem:heat}(b),
+\begin{align}
+    (4\pi t)^{dq/2}k_t(\iota(x),\iota(x))
+    &=\lambda^2\left((4\pi t)^{d/2}p_t(x,x)\right)^q\\
+    &\longrightarrow\lambda^2.
+\end{align}
+Thus, the supremum defining $\hat\lambda$ is at least $\lambda$, proving equality.
+
+The same upper bound implies $0\leq(4\pi t)^{d/2}(k_t(\xi,\xi)/\lambda^2)^{1/q}\leq1$, so $0\leq\hat D_t(\xi)\leq1$ for every candidate. At $\xi=\iota(x)$, substituting $k_t(\iota(x),\iota(x))=\lambda^2p_t(x,x)^q$ and using $p_t(x,x)\geq0$ gives $\hat D_t(\iota(x))=D_t(x)$.
+\end{proof}
+
+\subsection{Step 3: Distance to the Boundary and Interior Points}
+\label{ssec:wall}
+
+We now identify the interior points using the diagonal heat kernel. For $x\in\Omega$, the quantity
+\begin{align}
+    D_t(x):=1-(4\pi t)^{d/2}p_t(x,x)
+\end{align}
+measures the relative difference between the free and Dirichlet return kernels. In a half-space, the reflection formula gives $D_t(x)=e^{-\delta(x)^2/t}$ exactly. We will show that the same exponential rate recovers $\delta(x)^2$ for every domain regular in capacity.
+
+The same estimates apply to sequences approaching the boundary. We call an array $\xi\in\R^{\N^q}$ a \emph{boundary cluster point} if $\xi=\lim_m\iota(y_m)$ for some sequence $y_m\in\Omega$ converging to a point of $\Gamma$. Passing to such limits will show that $\hat\delta$ vanishes at every candidate outside $\iota(\Omega)$. Thus, one estimate both recovers the boundary distance and identifies the interior points.
+
+\begin{lemma}[Boundary comparison estimate]
+\label{lem:wall}
+Let $\Omega\subset\R^d$ be bounded, open and regular in capacity, let $z\in\Gamma$ and $\varepsilon>0$, and put $K:=\overline B(z,\varepsilon)\setminus\Omega$. Then $K$ is compact and non-polar, and for every $y\in\Omega$ and $t>0$,
+\begin{align}
+  D_t(y)\ \ge\ e^{-(|y-z|+\varepsilon)^2/2t}\,P_y(\tau_K\le t/2).
+\end{align}
+\end{lemma}
+
+\begin{proof}
+Since $K$ is closed and bounded, it is compact. Additionally, regularity in capacity gives positive capacity to $B(z,\varepsilon)\setminus\Omega\subset K$, so $K$ is non-polar.
+
+The open set $O:=\R^d\setminus K$ contains $\Omega$, and its exit time is $\tau_K$. By domain monotonicity and the first-passage formula in Lemma~\ref{P:hunt},
+\begin{align}
+    G_t(0)-p_t(y,y)
+    &\geq G_t(0)-p_t^O(y,y)\\
+    &\geq E_y\left[
+      G_{t-\tau_K}(|B_{\tau_K}-y|);\ \tau_K\leq t/2
+    \right].
+\end{align}
+On the event $\{\tau_K\leq t/2\}$, continuity of the path and closedness of $K$ give $B_{\tau_K}\in K$. Thus,
+\begin{align}
+    |B_{\tau_K}-y|\leq|y-z|+\varepsilon,
+    \qquad t-\tau_K\in[t/2,t).
+\end{align}
+Substituting these bounds into the free heat kernel yields
+\begin{align}
+    G_{t-\tau_K}(|B_{\tau_K}-y|)
+    \geq G_t(0)\exp\left(-\frac{(|y-z|+\varepsilon)^2}{2t}\right).
+\end{align}
+Dividing by $G_t(0)$ proves the claim.
+\end{proof}
+
+\begin{proposition}[Not feeling the boundary]
+\label{prop:distance}
+Let $\Omega\subset\R^d$ be bounded, open and regular in capacity, and let $x\in\Omega$. Then $D_t(x)>0$ for every $t>0$, and
+\begin{align}
+  \lim_{t\to0}\bigl(-t\log D_t(x)\bigr)=\delta(x)^2 .
+\end{align}
+\end{proposition}
+
+\begin{proof}
+Fix $x\in\Omega$ and write $\delta:=\delta(x)$. We first show that $D_t(x)>0$, so the logarithm is defined. By Lemma~\ref{P:hunt},
+\begin{align}
+    G_t(0)-p_t(x,x)
+    =E_x\left[G_{t-\tau_\Omega}(|B_{\tau_\Omega}-x|);\ \tau_\Omega<t\right].
+\end{align}
+The Gaussian in this expectation is strictly positive. Since $\Omega$ is bounded, the event $\{B_{t/2}\notin\Omega\}$ has positive probability, and on this event $\tau_\Omega\leq t/2<t$. Hence, $D_t(x)>0$ for every $t>0$. This argument uses only boundedness of $\Omega$.
+
+For the lower bound on the logarithmic limit, Lemma~\ref{lem:heat}(b), applied with $y=x$ and $r=\delta$, gives
+\begin{align}
+    D_t(x)\leq P_d(\delta^2/t)e^{-\delta^2/t}.
+\end{align}
+Consequently,
+\begin{align}
+    -t\log D_t(x)\geq\delta^2-t\log P_d(\delta^2/t).
+\end{align}
+Since $P_d$ is a polynomial, the last term tends to zero. Thus, the liminf is at least $\delta^2$.
+
+For the upper bound, choose $z\in\Gamma$ with $|x-z|=\delta$. Fix $\varepsilon\in(0,1]$ and $\theta\in(0,1)$, and put $K:=\overline B(z,\varepsilon)\setminus\Omega$. Applying Lemmas~\ref{lem:wall} and~\ref{P:hit} with $s=t/2$ gives, for $0<t\leq2r_0$,
+\begin{align}
+    D_t(x)\geq c_K\theta\frac t2(2\pi t)^{-d/2}
+    \exp\left(-\frac{(\delta+\varepsilon)^2}{2t}
+              -\frac{(\delta+\varepsilon)^2}{2(1-\theta)t}\right).
+\end{align}
+Taking $-t\log$ and passing to the limsup, the constant and the power of $t$ make no contribution. Therefore,
+\begin{align}
+    \limsup_{t\to0}(-t\log D_t(x))
+    \leq(\delta+\varepsilon)^2
+       \left(\frac12+\frac1{2(1-\theta)}\right).
+\end{align}
+Letting $\theta\to0$ and then $\varepsilon\to0$ gives the upper bound $\delta^2$. Together with the lower bound, this proves the limit.
+\end{proof}
+
+\begin{proposition}[Boundary cluster points]
+\label{prop:cluster}
+Let $\Omega\subset\R^d$ be a bounded domain that is regular in capacity. Let $y_m\in\Omega$ with $y_m\to z\in\Gamma$ and $\iota(y_m)\to\xi$ in $\R^{\N^q}$. Then $\xi\in\Sigma$, and
+\begin{align}
+  \lim_{t\to0}\bigl(-t\log\hat D_t(\xi)\bigr)=0 .
+\end{align}
+In particular, $\hat\delta(\xi)=0$.
+\end{proposition}
+
+\begin{proof}
+By Proposition~\ref{prop:sigma}, $\xi\in\Sigma$. For each fixed $t>0$, continuity of $k_t$ and Proposition~\ref{prop:coupling} give
+\begin{align}
+    \hat D_t(\xi)
+    =\lim_{m\to\infty}\hat D_t(\iota(y_m))
+    =\lim_{m\to\infty}D_t(y_m).
+\end{align}
+Fix $\varepsilon\in(0,1]$ and $\theta\in(0,1)$, and put $K:=\overline B(z,\varepsilon)\setminus\Omega$. For $0<t\leq2r_0$, Lemmas~\ref{lem:wall} and~\ref{P:hit} give
+\begin{align}
+    D_t(y_m)\geq c_K\theta\frac t2(2\pi t)^{-d/2}
+    \exp\left(-\frac{(|y_m-z|+\varepsilon)^2}{2t}
+              -\frac{(|y_m-z|+\varepsilon)^2}{2(1-\theta)t}\right).
+\end{align}
+The constant $c_K$ is independent of $m$. Thus, letting $m\to\infty$ while keeping $t$ fixed gives
+\begin{align}
+    \hat D_t(\xi)\geq c_K\theta\frac t2(2\pi t)^{-d/2}
+    \exp\left(-\frac{\varepsilon^2}{2t}
+              -\frac{\varepsilon^2}{2(1-\theta)t}\right)>0.
+\end{align}
+Taking $-t\log$ and passing to the limsup yields
+\begin{align}
+    \limsup_{t\to0}(-t\log\hat D_t(\xi))
+    \leq\varepsilon^2\left(\frac12+\frac1{2(1-\theta)}\right).
+\end{align}
+Additionally, $\hat D_t(\xi)\leq1$, so $-t\log\hat D_t(\xi)\geq0$. Letting $\theta\to0$ and then $\varepsilon\to0$ proves that the limit is zero. Hence, $\hat\delta(\xi)=0$.
+\end{proof}
+
+\begin{corollary}[Interior points]
+\label{cor:interior}
+Let $\Omega\subset\R^d$ be a bounded domain that is regular in capacity. Then $\mathcal X=\iota(\Omega)$, and $\iota:\Omega\to\mathcal X$ is a homeomorphism, where $\mathcal X$ carries the topology induced from $\R^{\N^q}$. Moreover, for every $x\in\Omega$,
+\begin{align}
+    \lim_{t\to0}\bigl(-t\log\hat D_t(\iota(x))\bigr)=\delta(x)^2,
+\end{align}
+so $\hat\delta(\iota(x))=\delta(x)$.
+\end{corollary}
+
+\begin{proof}
+For any $x\in\Omega$, Propositions~\ref{prop:coupling} and~\ref{prop:distance} give
+\begin{align}
+    \hat\delta(\iota(x))=\delta(x)>0.
+\end{align}
+Thus, $\iota(\Omega)\subset\mathcal X$, and the liminf is a limit at every such point.
+
+Conversely, let $\xi\in\Sigma\setminus\iota(\Omega)$. By Proposition~\ref{prop:sigma} and metrizability of the product topology, there exists a sequence $y_m\in\Omega$ with $\iota(y_m)\to\xi$. Since $\overline\Omega$ is compact, we may pass to a subsequence such that $y_m\to z\in\overline\Omega$. If $z\in\Omega$, continuity of $\iota$ would give $\xi=\iota(z)$, which is excluded. Therefore, $z\in\Gamma$, and Proposition~\ref{prop:cluster} gives $\hat\delta(\xi)=0$. Hence, $\xi\notin\mathcal X$, proving $\mathcal X=\iota(\Omega)$.
+
+By Lemma~\ref{lem:pairing}(c), $\iota$ is continuous and injective, so $\iota:\Omega\to\mathcal X$ is a continuous bijection. It remains to show that $\iota^{-1}:\mathcal X\to\Omega$ is continuous. Since the product topology is metrizable, it suffices to consider sequences. Let $x,y_m\in\Omega$ with $\iota(y_m)\to\iota(x)$, and suppose that $y_m\not\to x$. Passing to a subsequence, we may assume that $|y_m-x|\geq\varepsilon$ for some $\varepsilon>0$ and, by compactness of $\overline\Omega$, that $y_m\to z\in\overline\Omega$ with $z\neq x$. If $z\in\Omega$, continuity of $\iota$ gives $\iota(z)=\iota(x)$, contradicting injectivity. If $z\in\Gamma$, Proposition~\ref{prop:cluster} gives $\hat\delta(\iota(x))=0$, contradicting $\hat\delta(\iota(x))=\delta(x)>0$. Hence, $y_m\to x$, and $\iota$ is a homeomorphism.
+\end{proof}
+
+\begin{remark}[Boundary cluster points]
+\label{rem:irregular}
+The procedure identifies interior points through $\hat\delta$ without first classifying the boundary points. Nevertheless, the additional candidates admit the following description.
+
+A point $z\in\Gamma$ is called regular if, for every $t>0$,
+\begin{align}
+    P_y(\tau_\Omega>t)\longrightarrow0
+    \qquad\text{as }y\to z,\quad y\in\Omega.
+\end{align}
+Equivalently, $P_z(\tau_\Omega=0)=1$ \cite[Ch.~2]{PS}, \cite[Ch.~1--2]{CZ}. Every boundary point is regular in dimension $d=1$.
+
+At a regular point, every eigenfunction tends to zero. Indeed, integrating the uniformly convergent series in Lemma~\ref{lem:heat} against $u_n$ gives
+\begin{align}
+    e^{-t\omega_n}u_n(y)
+    =\int_\Omega p_t(y,w)u_n(w)\,dw.
+\end{align}
+Consequently,
+\begin{align}
+    |u_n(y)|\leq e^{t\omega_n}\|u_n\|_\infty
+      P_y(\tau_\Omega>t)\longrightarrow0
+    \qquad\text{as }y\to z,\quad y\in\Omega.
+\end{align}
+Thus, by the compactness argument in Corollary~\ref{cor:interior}, a nonzero candidate in $\Sigma\setminus\iota(\Omega)$ must be a boundary cluster point arising from an irregular boundary point. By the Kellogg--Evans theorem, the set of irregular boundary points is polar \cite[Ch.~6]{AG}, \cite[Ch.~2]{PS}. Conversely, Proposition~\ref{prop:cluster} shows that every boundary cluster point has $\hat\delta=0$ and therefore lies outside $\iota(\Omega)$.
+\end{remark}
+
+\begin{remark}[Interpretation of the boundary distance]
+\label{rem:delta}
+The quantity $D_t(x)$ is the probability that a Brownian bridge from $x$ to itself in time $t$ meets $\R^d\setminus\Omega$. Equivalently, it is the relative difference between the free and Dirichlet return kernels.
+
+When $\Omega=\operatorname{int}\overline\Omega$, Proposition~\ref{prop:distance} is van den Berg's theorem \cite[Thm.~1.2]{vdB}. This condition implies regularity in capacity, since every ball centred at a boundary point meets the open set $\R^d\setminus\overline\Omega$. However, it excludes domains with slits. Our proof instead uses the non-polar sets $K=\overline B(z,\varepsilon)\setminus\Omega$ in Lemma~\ref{lem:wall}. Slits in two dimensions and non-polar portions of hypersurfaces in higher dimensions are detected by Brownian motion. Polar portions of the complement are almost surely not hit and do not affect this distance.
+
+At a boundary cluster point, the recovered distance is zero. This is the criterion used in Step~3 to separate the interior points from the remaining candidates. For an arbitrary bounded open set, the same heat kernel is obtained from its capacity-regular hull $\widetilde\Omega$; see Section~\ref{sec:sharp}. Applying the results to the hull gives
+\begin{align}
+    \hat\delta(\iota(x))
+    =\dist(x,\R^d\setminus\widetilde\Omega),
+\end{align}
+in agreement with Theorem~\ref{thm:hull}.
+\end{remark}
+
+\subsection{Step 4: The Embedding}
+\label{ssec:embedding}
+
+For the remainder of the proof of Theorem~\ref{thm:recon}, we assume that $\Omega$ is regular in capacity. By Corollary~\ref{cor:interior}, $\mathcal X=\iota(\Omega)$ and $\hat\delta(\iota(x))=\delta(x)$. Combining this with Lemma~\ref{lem:pairing}(c) gives
+\begin{align}\label{eq:ball}
+    B_\rho(\iota(x),r)=\iota(B(x,r))
+    \qquad(0<r\leq\delta(x)).
+\end{align}
+In particular, the canonical piece at $\iota(x)$ is
+\begin{align}
+    U_{\iota(x)}=\iota(B(x,\delta(x))).
+\end{align}
+Thus, although the points $x$ and the map $\iota^{-1}$ are unknown, the data determine the images of the interior balls. We now use these pieces to construct the embedding.
+
+\begin{lemma}[From local to global]
+\label{lem:local}
+Let $A\subset\Omega$ be nonempty, open, and connected, and let $g\colon \iota(A)\to\R^d$. Suppose that every $x\in A$ has some $r>0$ with $B(x,r)\subset A$ and $|g(\iota(y))-g(\iota(y'))|=\rho(\iota(y),\iota(y'))$ for all $y,y'\in B(x,r)$. Then $g\circ\iota=R|_A$ for a unique $R\in E(d)$.
+\end{lemma}
+
+\begin{proof}
+Fix $x\in A$ and choose $r>0$ as in the hypothesis. Replacing $r$ by $\min\{r,\delta(x)\}$, we may assume that the local identity in Lemma~\ref{lem:pairing}(c) applies throughout $B(x,r)$. Then, for all $y,y'\in B(x,r)$,
+\begin{align}
+    |g(\iota(y))-g(\iota(y'))|
+    =\rho(\iota(y),\iota(y'))=|y-y'|.
+\end{align}
+Thus, $g\circ\iota$ is locally distance-preserving on the connected open set $A$. Lemma~\ref{lem:glue} gives a unique rigid motion $R$ with $g\circ\iota=R|_A$.
+\end{proof}
+
+\begin{theorem}
+\label{thm:embedding}
+\begin{enumerate}[label=(\roman*)]
+    \item Local $\rho$-isometries $\Theta\colon\mathcal X\to\R^d$ exist.
+    \item For every such $\Theta$, there is a unique $R\in E(d)$ with $\Theta(\iota(x))=Rx$ for all $x\in\Omega$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+(i) Consider $\Theta_0:=\iota^{-1}$. For any $x\in\Omega$, \eqref{eq:ball} gives
+\begin{align}
+    B_\rho(\iota(x),\delta(x))=\iota(B(x,\delta(x))).
+\end{align}
+By Lemma~\ref{lem:pairing}(c), $\Theta_0$ preserves $\rho$ on this piece. Thus, $\Theta_0$ is a local $\rho$-isometry.
+
+(ii) Let $\Theta$ be any local $\rho$-isometry. For every $x\in\Omega$, there exists $r>0$ such that $\Theta$ preserves $\rho$ on $B_\rho(\iota(x),r)$. Replacing $r$ by $\min\{r,\delta(x)\}$, \eqref{eq:ball} gives
+\begin{align}
+    B_\rho(\iota(x),r)=\iota(B(x,r)).
+\end{align}
+Hence, Lemma~\ref{lem:local} applies to $g=\Theta$ and $A=\Omega$. Since $\Omega$ is connected, there is a unique $R\in E(d)$ such that $\Theta\circ\iota=R|_\Omega$.
+\end{proof}
+
+The preceding proof establishes existence by using the unknown map $\iota^{-1}$. To construct an embedding from the data, we instead choose distance-preserving maps on the canonical pieces and identify the rigid motions relating them on overlaps. The next proposition shows that these maps can be fitted together consistently.
+
+\begin{definition}
+\label{def:piece}
+A \emph{flat piece} at $\xi\in\mathcal X$ is a map $g_\xi\colon U_\xi\to\R^d$ with $|g_\xi(\eta)-g_\xi(\eta')|=\rho(\eta,\eta')$ for all $\eta,\eta'\in U_\xi$.
+\end{definition}
+
+\begin{proposition}
+\label{prop:pieces}
+\begin{enumerate}[label=(\alph*)]
+\item Flat pieces exist at every $\xi\in\mathcal X$; for example, $\iota^{-1}|_{U_\xi}$.
+\item For every flat piece, $g_\xi=R_\xi\circ\iota^{-1}$ on $U_\xi$ for a unique $R_\xi\in E(d)$.
+\item If $U_\xi\cap U_\eta\neq\emptyset$, there is a unique $T\in E(d)$ with $g_\eta=T\circ g_\xi$ on $U_\xi\cap U_\eta$, namely $T=R_\eta R_\xi^{-1}$. It is determined by the values of $g_\xi$ and $g_\eta$ at any $d+1$ points of $U_\xi\cap U_\eta$ whose images under $g_\xi$ are affinely independent, and such points exist.
+\item Fix flat pieces $g_\xi$ for all $\xi\in\mathcal X$, and fix $\xi_0\in\mathcal X$. Every $\xi\in\mathcal X$ is joined to $\xi_0$ by a chain $\xi_0,\xi_1,\dots,\xi_m=\xi$ with $U_{\xi_{i-1}}\cap U_{\xi_i}\neq\emptyset$. Transporting $g_\xi$ along such a chain with the motions of (c) gives $R_{\xi_0}\circ\iota^{-1}$ on $U_\xi$, whatever chain is used. The resulting map $\Theta=R_{\xi_0}\circ\iota^{-1}$ is a local $\rho$-isometry.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+(a) Let $\xi=\iota(x)$. By Lemma~\ref{lem:pairing}(c), $\iota^{-1}$ preserves $\rho$ on $U_\xi=\iota(B(x,\delta(x)))$, so its restriction is a flat piece.
+
+(b) Put $A:=B(x,\delta(x))$. This set is open and connected, and $\iota(A)=U_\xi$. Since $g_\xi$ preserves $\rho$ on $U_\xi$, Lemma~\ref{lem:local} gives a unique rigid motion $R_\xi$ such that $g_\xi\circ\iota=R_\xi$ on $A$. Equivalently, $g_\xi=R_\xi\circ\iota^{-1}$ on $U_\xi$.
+
+(c) On any nonempty overlap, part (b) gives
+\begin{align}
+    g_\eta=R_\eta R_\xi^{-1}\circ g_\xi.
+\end{align}
+The preimage of $U_\xi\cap U_\eta$ under $\iota$ is a nonempty intersection of open Euclidean balls. Choose affinely independent points $y_0,\ldots,y_d$ in this intersection. Their images
+\begin{align}
+    g_\xi(\iota(y_i))=R_\xi y_i
+\end{align}
+are also affinely independent. By Lemma~\ref{lem:trilateration}, their values and the corresponding values under $g_\eta$ determine a unique rigid motion $T$, namely $T=R_\eta R_\xi^{-1}$.
+
+(d) We first show that any two canonical pieces can be connected by a finite chain of overlaps. Call $x,x'\in\Omega$ equivalent if there is a chain $x=x_0,\ldots,x_m=x'$ such that consecutive balls $B(x_i,\delta(x_i))$ intersect. If $x'\in B(x,\delta(x))$, then the balls at $x$ and $x'$ both contain $x'$, so $x$ and $x'$ are equivalent. Consequently, every equivalence class is open. Its complement is a union of other open classes, so it is also closed. Since $\Omega$ is connected, there is only one equivalence class.
+
+By injectivity of $\iota$ and the identity $U_{\iota(x)}=\iota(B(x,\delta(x)))$, these chains give the required chains of canonical pieces. Fix such a chain $\xi_0,\xi_1,\ldots,\xi_m=\xi$. For each consecutive overlap, let $T_i$ be the rigid motion satisfying
+\begin{align}
+    g_{\xi_{i-1}}=T_i\circ g_{\xi_i}.
+\end{align}
+By part (c), $T_i=R_{\xi_{i-1}}R_{\xi_i}^{-1}$. Thus, transporting $g_\xi$ into the coordinates of $g_{\xi_0}$ gives
+\begin{align}
+    T_1\cdots T_m\circ g_\xi
+    &=R_{\xi_0}R_\xi^{-1}\circ g_\xi\\
+    &=R_{\xi_0}\circ\iota^{-1}
+    \qquad\text{on }U_\xi.
+\end{align}
+This expression is independent of the chain. Therefore, the transported maps agree on overlaps and define a single map $\Theta=R_{\xi_0}\circ\iota^{-1}$ on $\mathcal X$. By the proof of Theorem~\ref{thm:embedding}(i), $\iota^{-1}$ is a local $\rho$-isometry. Since $R_{\xi_0}$ preserves distances, so is $\Theta$.
+\end{proof}
+
+The gluing argument does not require $\Omega$ to be simply connected. Each local map is the composition of the same map $\iota^{-1}$ with a rigid motion, so the transition maps cancel along any closed chain. Thus, no holonomy arises, and multiply connected drums are included.
+
+\subsection{Step 5: The Boundary}
+\label{ssec:output}
+
+\begin{lemma}[Signed distance]
+\label{lem:signed}
+Let $\Omega\subset\R^d$ be nonempty, bounded, and open, and put $F(w):=\sup_{x\in\Omega}\bigl(\delta(x)-|w-x|\bigr)$ for $w\in\R^d$. Then $F=\delta$ on $\Omega$, and $F(w)=-\dist(w,\Omega)$ for $w\notin\Omega$. In particular, $\Omega=\{F>0\}=\bigcup_{x\in\Omega}B(x,\delta(x))$ and $\Gamma=\{F=0\}$.
+\end{lemma}
+
+\begin{proof}
+Let $w\in\Omega$. Taking $x=w$ in the supremum gives $F(w)\geq\delta(w)$. Conversely, since distance to a fixed set is $1$-Lipschitz,
+\begin{align}
+    \delta(x)-|w-x|\leq\delta(w)
+\end{align}
+for every $x\in\Omega$. Hence, $F(w)=\delta(w)$.
+
+Now let $w\notin\Omega$ and $x\in\Omega$. The segment $[x,w]$ meets $\Gamma$ at some point $v$. Since $v$ lies on this segment and $\delta(x)\leq|x-v|$,
+\begin{align}
+    \delta(x)-|w-x|
+    &=\delta(x)-|x-v|-|v-w|\\
+    &\leq-|v-w|
+    \leq-\dist(w,\Omega).
+\end{align}
+Taking the supremum over $x$ gives $F(w)\leq-\dist(w,\Omega)$. For the reverse inequality, $\delta(x)\geq0$ gives
+\begin{align}
+    F(w)\geq\sup_{x\in\Omega}(-|w-x|)
+    =-\dist(w,\Omega).
+\end{align}
+Thus, $F(w)=-\dist(w,\Omega)$ outside $\Omega$.
+
+It follows that $F$ is positive exactly on $\Omega$ and vanishes exactly on $\Gamma$. Additionally, $F(w)>0$ if and only if $\delta(x)-|w-x|>0$ for some $x\in\Omega$. This gives the asserted union of balls.
+\end{proof}
+
+\begin{proposition}[The boundary]
+\label{prop:boundary}
+$\hat F=F\circ R^{-1}$. Consequently, $\hat\Omega=\{\hat F>0\}=R\Omega=\Theta(\mathcal X)$ and $\hat\Gamma=\{\hat F=0\}=R\Gamma$.
+\end{proposition}
+
+\begin{proof}
+By Corollary~\ref{cor:interior} and Theorem~\ref{thm:embedding}, every $\xi\in\mathcal X$ has the form $\iota(x)$, with
+\begin{align}
+    \hat\delta(\iota(x))=\delta(x),
+    \qquad\Theta(\iota(x))=Rx.
+\end{align}
+Therefore,
+\begin{align}
+    \hat F(w)
+    &=\sup_{x\in\Omega}\bigl(\delta(x)-|w-Rx|\bigr)\\
+    &=\sup_{x\in\Omega}\bigl(\delta(x)-|R^{-1}w-x|\bigr)
+    =F(R^{-1}w).
+\end{align}
+The conclusions follow from Lemma~\ref{lem:signed}.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:recon}]
+The operators $V_K$ are determined by their matrix elements, which are the given vertex coefficients. Proposition~\ref{prop:sigma} and Lemma~\ref{lem:pairing} justify the candidate space and the function $k_t$ in Steps~1 and~2, and Proposition~\ref{prop:coupling} recovers $\lambda$. Step~3 uses only $\Sigma$, $k_t$, and $\hat\lambda$. The quantities used in Step~4 are then $\mathcal X$, $\rho$, and $\hat\delta$, and Proposition~\ref{prop:pieces} constructs a local $\rho$-isometry from these data. Step~5 uses this embedding and the recovered boundary distances. Thus, every step uses only the spectral--vertex data.
+
+Proposition~\ref{prop:coupling} proves (i). Corollary~\ref{cor:interior} proves (ii) and (iii). Theorem~\ref{thm:embedding}, together with $\mathcal X=\iota(\Omega)$, proves (iv). Finally, Proposition~\ref{prop:boundary} proves (v).
+\end{proof}
+
+\begin{corollary}[Second proof of the rigidity theorem]
+\label{cor:second}
+Theorem~\ref{thm:recon} implies Theorem~\ref{thm:rigidity}.
+\end{corollary}
+
+\begin{proof}
+Choose eigenbases in which the data coincide. Every object in Steps~1--5 is defined from the common data, so both drums give the same $\Sigma$, $\rho$, $\hat\lambda$, $\hat\delta$, $\mathcal X$ and local $\rho$-isometries. By Theorem~\ref{thm:recon}(i), $\lambda=\hat\lambda=\lambda'$. By Theorem~\ref{thm:recon}(iv), for any local $\rho$-isometry $\Theta$, there are $R,R'\in E(d)$ with $R\Omega=\Theta(\mathcal X)=R'\Omega'$. Hence, $\Omega'=R'^{-1}R\,\Omega$.
+\end{proof}
+
+\begin{remark}[Recovery of the eigenfunctions]
+\label{rem:eigen}
+The arrays also recover the eigenfunctions in the chosen energy basis. For $\xi=\iota(x)\in\mathcal X$,
+\begin{align}
+    \frac{\xi}{\hat\lambda}=\{u_K(x)\}_{K\in\N^q}.
+\end{align}
+If $q$ is odd, the diagonal entries give
+\begin{align}
+    u_n(x)=\left(\frac{\xi_{(n,\ldots,n)}}{\hat\lambda}\right)^{1/q}.
+\end{align}
+If $q$ is even, the column $u(x):=\{u_n(x)\}_n$ is determined up to a sign. Indeed, choose $n$ with $u_n(x)\ne0$. Such an $n$ exists because
+\begin{align}
+    \sum_ne^{-t\omega_n}u_n(x)^2=p_t(x,x)>0
+\end{align}
+for all sufficiently small $t$. The diagonal coordinate determines $u_n(x)^q$, and the coordinate with $q-1$ copies of $n$ followed by $m$ determines $u_n(x)^{q-1}u_m(x)$. Their ratio therefore gives $u_m(x)/u_n(x)$ for every $m$, while $u_n(x)$ is determined up to sign.
+
+The column $u(x)$ is continuous in the product topology and nowhere zero. Around each point, a nonzero coordinate shows that two continuous choices of the column differ by a locally constant sign. Since $\Omega$ is connected, this sign is constant, so the continuous choices are exactly $u$ and $-u$.
+
+Consequently, the procedure recovers the functions $u_n\circ R^{-1}$ on $\hat\Omega$ exactly when $p$ is odd, and up to one common global sign when $p$ is even. This ambiguity cannot be removed, since replacing every $u_n$ by $-u_n$ leaves the even-$p$ data unchanged.
+\end{remark}
+
+\section{Arbitrary Bounded Domains}
+\label{sec:sharp}
+
+Let $\widetilde\Omega$ be the capacity-regular hull of $\Omega$, as in Corollary~\ref{cor:capacity}. Then $\Omega\subset\widetilde\Omega\subset\overline{\Omega}$, $\widetilde\Omega$ is regular in capacity, and $(\Omega,\lambda)$ and $(\widetilde\Omega,\lambda)$ are spectral--vertex equivalent, with the same eigenbasis. The hull is open by its construction in \cite[Section~6]{AK}. The same set appears in potential theory as the reduced kernel of $\Omega$ \cite[\S2.1]{BP}, where it is noted to be open and to differ from $\Omega$ by a polar set. Since it lies between the connected set $\Omega$ and its closure, it is connected and bounded, hence a bounded domain.
+
+\begin{theorem}[Arbitrary bounded domains]
+\label{thm:hull}
+For every bounded domain $\Omega\subset\R^d$, with no regularity assumed, the procedure of Subsection~\ref{ssec:procedure}, applied to the data of $(\Omega,\lambda)$, returns $\lambda$, $R\widetilde\Omega$ and $R\,\partial\widetilde\Omega$ for some $R\in E(d)$.
+\end{theorem}
+
+\begin{proof}
+The data of $(\Omega,\lambda)$ are those of $(\widetilde\Omega,\lambda)$, and $\widetilde\Omega$ is a bounded domain that is regular in capacity. Apply Theorem~\ref{thm:recon} to $\widetilde\Omega$.
+\end{proof}
+
+\section{Contraction of the Vertex}
+\label{sec:further}
+
+\begin{remark}[Contraction of odd-degree vertex data]
+\label{rem:contraction}
+For odd $p$, the $\phi^p$ data determine the $\phi^{2p-2}$ data with coupling $\lambda^2$. Let $A$ and $B$ be multi-indices of length $p-1$. By boundedness of the eigenfunctions and finiteness of $|\Omega|$, $u_A,u_B\in L^2(\Omega)$. Thus, Parseval's identity gives
+\begin{align}
+    \sum_m\Lambda_{Am}\Lambda_{Bm}
+    &=\lambda^2\sum_m\langle u_A,u_m\rangle\langle u_B,u_m\rangle\\
+    &=\lambda^2\int_\Omega u_Au_B\,dx.
+\end{align}
+In particular, when $p=3$, this contraction gives the quartic vertex with coupling $\lambda^2$. The reconstruction procedure for $p=4$ therefore applies to $\phi^3$ data after one contraction.
+\end{remark}
+
+\begin{thebibliography}{99}
+
+\bibitem{AK}
+W.~Arendt, J.~B.~Kennedy, Disjointness-preserving operators and isospectral Laplacians, \emph{J. Spectral Theory} \textbf{11} (2021), no.~4, 1471--1510.
+
+\bibitem{AG}
+D.~H.~Armitage, S.~J.~Gardiner, \emph{Classical Potential Theory}, Springer, London, 2001.
+
+\bibitem{BP}
+D.~Betsakos, S.~Pouliasis, Equality cases for condenser capacity inequalities under symmetrization, \emph{Ann. Univ. Mariae Curie-Sk\l{}odowska Sect.~A} \textbf{66} (2012), no.~2, 1--24.
+
+\bibitem{CZ}
+K.~L.~Chung, Z.~Zhao, \emph{From Brownian Motion to Schr\"odinger's Equation}, Springer, Berlin, 1995.
+
+\bibitem{D}
+E.~B.~Davies, \emph{Heat Kernels and Spectral Theory}, Cambridge University Press, 1989.
+
+% TODO: complete this reference (authors, title, journal, year). Cited for Thm. 1.4(iv).
+\bibitem{FarwigIwabuchi}
+[Farwig--Iwabuchi; full reference to be completed.]
+
+\bibitem{FOT}
+M.~Fukushima, Y.~Oshima, M.~Takeda, \emph{Dirichlet Forms and Symmetric Markov Processes}, 2nd ed., de Gruyter Studies in Mathematics 19, de Gruyter, Berlin, 2011.
+
+\bibitem{GW}
+L.~Geisinger, T.~Weidl, Universal bounds for traces of the Dirichlet Laplace operator, \emph{J. London Math. Soc.~(2)} \textbf{82} (2010), no.~2, 395--419.
+
+\bibitem{GSC}
+A.~Grigor'yan, L.~Saloff-Coste, Hitting probabilities for Brownian motion on Riemannian manifolds, \emph{J. Math. Pures Appl.~(9)} \textbf{81} (2002), no.~2, 115--142.
+
+\bibitem{Kac}
+M.~Kac, On some connections between probability theory and differential and integral equations, in \emph{Proceedings of the Second Berkeley Symposium on Mathematical Statistics and Probability}, University of California Press, Berkeley, 1951, 189--215.
+
+\bibitem{LS}
+L.~Li, A.~Strohmaier, Heat kernel estimates for general boundary problems, \emph{J. Spectral Theory} \textbf{6} (2016), no.~4, 903--919.
+
+\bibitem{PS}
+S.~C.~Port, C.~J.~Stone, \emph{Brownian Motion and Classical Potential Theory}, Academic Press, New York, 1978.
+
+\bibitem{vdB}
+M.~van den Berg, Heat equation and the principle of not feeling the boundary, \emph{Proc. Roy. Soc. Edinburgh Sect.~A} \textbf{112} (1989), 257--262.
+
+\end{thebibliography}
+
+\end{document}

@@ -30,8 +30,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 
 #stage { position: fixed; inset: 0; }
-#plane, #three { position: absolute; inset: 0; width: 100%; height: 100%; }
-#plane { display: block; touch-action: none; }
+#plane, #three, #graph { position: absolute; inset: 0; width: 100%; height: 100%; }
+#plane, #graph { display: block; touch-action: none; }
 #three canvas { display: block; }
 .hidden { display: none !important; }
 
@@ -82,7 +82,7 @@ button.icon { width: 38px; padding: 6px 0; }
 button.pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; color: var(--aqua); background: transparent; border-color: rgba(0, 229, 255, 0.45); white-space: nowrap; }
 button.pill:hover:not(:disabled) { background: rgba(0, 229, 255, 0.12); border-color: var(--aqua); }
 button.pill.active { background: rgba(0, 229, 255, 0.18); border-color: var(--aqua); }
-.row select { flex: 1; }
+.row select { flex: 1; min-width: 0; width: 100%; }
 label.check { font-size: 13px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
 label.check.disabled { opacity: 0.4; cursor: not-allowed; }
 label.check.disabled input:disabled { opacity: 1; }
@@ -92,6 +92,25 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .seg-btn { flex: 1; border: none; background: transparent; border-radius: 6px; padding: 5px 0; font-weight: 600; color: var(--muted); }
 .seg-btn.active { background: #1c2739; color: var(--white); box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.5); }
 .seg-btn:hover:not(.active):not(:disabled) { background: transparent; color: var(--ink); }
+
+/* the three ways of setting the drum */
+.seg-mode { margin: 0 0 10px; }
+.seg-mode .seg-btn { font-size: 12.5px; }
+.fx-box { margin-bottom: 8px; }
+.fx-label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+#fxInput { display: block; width: 100%; resize: none; overflow-y: auto; font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; line-height: 1.4;
+           color: var(--ink); background: var(--ctl); border: 1px solid var(--ctl-line); border-radius: 7px; padding: 6px 8px; }
+#fxInput:focus-visible { outline: 2px solid var(--aqua); outline-offset: 1px; }
+#fxInput.invalid { border-color: var(--pink); }
+.fx-error { color: var(--pink); margin-top: 5px; line-height: 1.35; }
+.fx-brush { margin-top: 6px; line-height: 1.4; }
+.fx-brush b { color: var(--ink); font-weight: 600; }
+.mode-hint { margin-top: 6px; line-height: 1.4; }
+#fxPreviewCard { top: 14px; right: 14px; width: 262px; padding: 12px 12px 10px; }
+#fxPreviewCard .title { font-weight: 650; font-size: 14px; }
+#fxPreview { display: block; width: 236px; height: 236px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.fx-preview-note { margin-top: 6px; line-height: 1.35; }
+.help-sub { font-size: 11.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #7f8ea6; margin-top: 10px; }
 
 /* help window */
 #helpWin { top: 14px; left: 292px; width: 380px; max-height: calc(100vh - 28px); display: flex; flex-direction: column; z-index: 12; }

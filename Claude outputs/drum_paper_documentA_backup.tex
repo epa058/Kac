@@ -1,0 +1,471 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\usepackage{comment}
+\usepackage{physics}
+\usepackage{enumitem}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{example}[theorem]{Example}
+
+\DeclareMathOperator{\Spec}{Spec}
+\DeclareMathOperator{\dist}{dist}
+\newcommand{\Hilb}{\mathcal{H}}
+\newcommand{\Alg}{\mathcal{A}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\E}{\mathcal{E}}
+
+\title{Can One Hear the Shape of a Drum? Yes.}
+\author{Simon Chen and Ruth Wang}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+    In 1966, Kac asked whether the Dirichlet spectrum $\{\omega_n\}$ of a planar domain $\Omega\subset\R^2$ uniquely determines its shape. In 1996, Gordon, Webb and Wolpert answered this question in the negative by constructing isospectral but noncongruent domains. In this paper, we show that uniqueness is restored when the drum is endowed with a \(\phi^p\) interaction. Specifically, we consider the \(p\)-vertex matrix elements \(\{\Lambda_{i_1\cdots i_p}\}\) in the eigenmode basis and prove that the combined data \((\{\omega_n\},\{\Lambda_{i_1 \cdots i_p}\})\) uniquely determine the domain \(\Omega\) up to rigid motion, as well as the coupling constant \(\lambda > 0\). Kac's drum can be heard if one also listens to how its modes scatter.
+\end{abstract}
+
+\tableofcontents
+
+\section{Setting}
+\label{sec:setting}
+
+Fix some integer \(d \geq 1\). Let $\Omega\subset\R^d$ be a bounded, connected, open set with boundary $\Gamma$. Unless otherwise stated, we assume throughout that $\Omega$ is regular in capacity:
+\begin{align}
+    \operatorname{cap}(B(x,r) \setminus \Omega) > 0 \qquad \text{for all } x \in \Gamma, \ r > 0,
+\end{align}
+where the capacity of a set \(A \subset \R^d\) is given by
+\begin{align}
+    \operatorname{cap}(A) &= \inf\left\{\|u\|^2_{H^1(\R^d)} \, : \, u \in H^1(\R^d), \, u \geq 1 \text{ a.e. in a neighbourhood of } A\right\}.
+\end{align}
+
+This class includes every domain whose boundary is locally the graph of a continuous function. In particular, it includes polygons, polyhedra, and domains with Lipschitz, $C^k$, $C^\infty$, or $C^\omega$ boundaries. For \(d=1\), it includes all bounded open intervals, since points have positive capacity. For \(d=2\), it includes every Jordan domain, including those with fractal boundaries, and every finitely connected domain whose complementary components are not single points. However, it excludes domains with boundary points at which the complement has zero capacity in some neighbourhood, such as a ball with one point removed in \(d \geq 2\).
+
+Let \(\Hilb=L^2(\Omega)\), and define the Dirichlet Laplace operator \(-\Delta_D\). More precisely, \(-\Delta_D\) is the self-adjoint Friedrichs extension of the operator \(-\Delta: C^\infty_c(\Omega) \to L^2(\Omega)\). Its domain is
+\begin{equation}
+    D(-\Delta_D)=\left\{ u\in H^1_0(\Omega):\ \Delta u\in L^2(\Omega) \text{ in the sense of distributions}\right \}.
+\end{equation}
+
+For simplicity, we will write the Dirichlet Laplace operator as \(-\Delta\). We fix the drum \(\Omega\) along \(\Gamma\) and consider the corresponding Dirichlet eigenvalue problem
+\begin{align}
+    \begin{cases}
+        -\Delta u =\omega u & \text{in }\Omega, \\
+        u = 0 & \text{on }\Gamma,
+    \end{cases}
+\end{align}
+where \(u = 0\) on \(\Gamma\) is understood in the \(H^1_0(\Omega)\) sense. Since \(\Omega\) is bounded, the Rellich–Kondrachov theorem gives the compact embedding \(H^1_0(\Omega)\hookrightarrow L^2(\Omega)\). Hence, \(-\Delta\) has compact resolvent. By the Poincar\'{e} inequality, its spectrum is strictly positive, while connectedness and the strong maximum principle imply that the first eigenvalue is simple. Thus, its eigenvalues, listed with multiplicity, satisfy
+\[0 < \omega_1 < \omega_2 \leq \omega_3 \leq \cdots \, .\]
+
+By the spectral theorem for self-adjoint operators, the corresponding eigenfunctions \(u_n\in D(-\Delta)\) may be chosen to form a real orthonormal basis of \(\Hilb\), satisfying
+\begin{align}
+\int_\Omega u_m u_n \, dx=\delta_{mn}.
+\end{align}
+
+In this eigenbasis, the Dirichlet Laplace operator is diagonal, with matrix elements
+\begin{align}
+    (-\Delta)_{mn} &= \omega_n \delta_{mn}.
+\end{align}
+
+The eigenfunctions \(u_n\) can be interpreted as the spatial profiles of the normal modes of the drum. Indeed, the wave equation \(\partial_t^2\phi-\Delta\phi = 0\) with Dirichlet boundary conditions admits solutions of the form
+\begin{align}
+    \phi_n(t, x) = e^{\pm i\sqrt{\omega_n}t} u_n(x),
+\end{align}
+with corresponding normal-mode frequencies \(\sqrt{\omega_n}\).
+
+So far, we have only considered the free drum, whose normal modes evolve independently. We now introduce a nonlinear interaction that couples these modes. Specifically, for any integer \(p \geq 3\), we consider a local polynomial interaction of degree \(p\), which contributes the following additional term to the potential energy of a real-valued field \(\phi\in H_0^1(\Omega)\):
+\begin{align}
+    V_{\mathrm{int}}[\phi] = \frac{\lambda}{p!}\int_\Omega \phi(x)^p \, dx,
+\end{align}
+where \(\lambda > 0\) is the coupling constant that controls the strength of the interaction.
+
+Whether \(V_{\mathrm{int}}\) is finite for every \(\phi\in H^1_0(\Omega)\) depends on the dimension of \(\Omega\). If \(d = 1\), the Sobolev embedding \(H^1_0(\Omega)\hookrightarrow L^p(\Omega)\) is continuous for all \(p \in [2, \infty]\). If \(d = 2\), the embedding is continuous for all \(p \in [2, \infty)\). If \(d \geq 3\), the embedding holds only only for \(p \in [2, 2^*]\), where \(2^* := 2d/(d-2)\) is the critical Sobolev exponent. In these cases, \(V_{\mathrm{int}}\) is finite on \(H^1_0(\Omega)\), and defines a bounded, symmetric, \(p\)-linear functional \(\Lambda: (H^1_0(\Omega))^p\to\R\),
+\begin{align}
+    \Lambda(f_1, \ldots, f_p) &= \lambda \int_\Omega f_1(x) \cdots f_p(x) \, dx.
+\end{align}
+If \(d \geq 3\) and \(p > 2^*\), finite kinetic energy no longer guarantees finite interaction energy, i.e., there exist fields \(\phi \in H_0^1(\Omega)\) with \(V_{\mathrm{int}}[\phi] = \infty\). In this case, \(\Lambda\) may instead be defined on the smaller, spectral fractional Dirichlet space
+\begin{align}
+    X(\Omega) := H_D^s(\Omega) = D\left((-\Delta_D)^{s/2}\right), \qquad s := \max\left\{1,\,d\left(\frac12-\frac1p\right)\right\}.
+\end{align}
+Observe that $X(\Omega) = H_0^1(\Omega)$ when $p\leq 2^*$, whereas $X(\Omega) = H_D^s(\Omega)$ with $s > 1$ when $p > 2^*$. In either case, the embedding $X(\Omega) \hookrightarrow L^p(\Omega)$ is continuous \cite[Thm.~1.4(iv)]{FarwigIwabuchi}. Hence, \(\Lambda\) is bounded and \(p\)-linear on \(X(\Omega)^p\). Note that none of these technicalities are required for the reconstruction procedure. The Dirichlet eigenfunctions are bounded in every dimension \(d \geq 1\), so every matrix element \(\Lambda_{i_1 \cdots i_p} = \Lambda(u_{i_1}, \ldots, u_{i_p})\) is finite. These are the only values of \(\Lambda\) used in the reconstruction.
+
+\begin{remark}
+The critical Sobolev exponent \(2^* = 2d/(d-2)\) also has a physical interpretation through dimensional analysis. For \(d \geq 3\), the kinetic term fixes the scaling dimension of the field, $[\phi]=(d-2)/2$. The coupling in $V_\mathrm{int}[\phi]$ then has dimension $[\lambda]=(d-2)(2^*-p)/2$. The sign of \([\lambda]\) determines whether the \(\phi^p\) interaction is relevant (\(p < 2^*\)), marginal (\(p=2^*\)), or irrelevant (\(p > 2^*\)) at the Gaussian fixed point. Equivalently, \(\phi^p\) is marginal at the upper critical dimension is \(d_c = 2p/(p-2)\). For \(d \leq 2\), \(2^* := \infty\), so every finite-degree polynomial interaction is Sobolev-subcritical and defines a bounded \(p\)-linear functional on \(H_0^1(\Omega)\).
+\end{remark}
+
+To express the interaction functional in the eigenmode basis, consider the spectral expansion of \(\phi \in X(\Omega)\)
+\begin{align}
+    \phi = \sum_{n} c_n u_n,
+\end{align}
+where \(c_n\) denotes the amplitude of the \(n\)-th mode. The interaction functional of \(\phi\) then becomes
+\begin{align}
+    V_{\mathrm{int}}[\phi] = \frac{1}{p!} \sum_{i_1, \ldots, i_p} c_{i_1} \cdots c_{i_p} \Lambda_{i_1 \cdots i_p},
+\end{align}
+where
+\begin{align}\label{eq:vertex}
+    \Lambda_{i_1 \cdots i_p} := \Lambda(u_{i_1}, \ldots, u_{i_p}) = \lambda \int_\Omega u_{i_1}(x) \cdots u_{i_p}(x) \, dx.
+\end{align}
+
+These coefficients measure the strength of the \(p\)-th order interaction between the normal modes \(i_1, \ldots, i_p\) and uniquely determine \(\Lambda\) on all of \(X(\Omega)^p\).
+
+\paragraph{Gauge freedom.} The eigenvalues \(\omega_n\) are determined by the drum, but the eigenfunctions are not uniquely determined: an eigenvalue of multiplicity 1 fixes its eigenfunction only up to a sign, and an eigenvalue of multiplicity \(m > 1\) admits any orthonormal basis of its \(m\)-dimensional eigenspace. Consequently, any two real orthonormal eigenbases of the same drum are related by a block-diagonal orthogonal transformation
+\begin{align}
+    Q \in G := \prod_{\omega \in \sigma(-\Delta)} O(\dim(E_\omega)),
+\end{align}
+where \(E_\omega=\ker(-\Delta-\omega I)\) denotes the eigenspace corresponding to \(\omega\). The eigenfunctions transform as
+\begin{align}
+\tilde u_n = \sum_m Q_{nm} u_m.
+\end{align}
+Since $\Lambda_{i_1 \cdots i_p}$ is multilinear in the \(p\) eigenfunctions, such a change of basis acts on the vertex by
+\begin{align}
+    (Q \cdot \Lambda)_{i_1 \cdots i_p} &:= \sum_{j_1, \ldots, j_p} Q_{i_1 j_1} \cdots Q_{i_p j_p} \, \Lambda_{j_1 \cdots j_p}.
+\end{align}
+
+The individual matrix elements \(\Lambda_{i_1 \cdots i_p}\) therefore depend on the choice of eigenbasis, but the orbit of \(\Lambda\) under the gauge group \(G\) does not. Accordingly, we say that two drums $(\Omega,\lambda)$ and $(\Omega',\lambda')$ are spectral--vertex equivalent, or have the same spectral--vertex data, if there exist real orthonormal eigenbases \(\{u_n\}\) of \(L^2(\Omega)\) and \(\{u'_n\}\) of \(L^2(\Omega')\) with \(\omega_n = \omega'_n\) and \(\Lambda_{i_1 \cdots i_p} = \Lambda'_{i_1 \cdots i_p}\) for all \(i_1, \ldots, i_p\). Equivalently, there exists a unitary \(U: L^2(\Omega)\to L^2(\Omega')\) satisfying
+\begin{align}
+    U(-\Delta)U^{-1} = -\Delta', \qquad U^* \Lambda' = \Lambda,
+\end{align}
+where \(U^* \Lambda'\) denotes the pullback of \(\Lambda'\) under \(U\), defined by
+\begin{align}
+    (U^*\Lambda')(f_1, \ldots, f_p) := \Lambda'(Uf_1,\ldots,Uf_p)
+\end{align}
+for all \(f_1, \ldots, f_p \in X(\Omega)\). Indeed, equality of the vertex coefficients implies $U^*\Lambda' = \Lambda$ on the algebraic span of the Dirichlet eigenfunctions, and hence on $X(\Omega)^p$ by density and continuity. This notion of spectral--vertex equivalence is independent of the choice of eigenbasis on either drum.
+
+\section{Rigidity Theorem}
+
+\begin{lemma}[Disjointness preservation]
+\label{lem:disjointness}
+Fix some integer \(d \geq 1\). Let $\Omega,\Omega'\subset\R^d$ be open and bounded, and let $\lambda, \lambda'>0$. Let $(\Omega,\lambda)$ and $(\Omega',\lambda')$ be spectral--vertex equivalent for an integer $p\geq3$, and let $U: L^2(\Omega) \to L^2(\Omega')$ be the unitary operator satisfying $Uu_n = u_n'$, where $\{u_n\},\{u'_n\}$ are eigenbases realising the equivalence. Then $U$ is disjointness-preserving in the sense of \cite[Def.~2.10]{AK}.
+\end{lemma}
+
+\begin{proof}
+By the spectral–vertex equivalence of $(\Omega,\lambda)$ and $(\Omega',\lambda')$, \(U\) maps \(X(\Omega)\) isometrically onto \(X(\Omega')\) and preserves the vertex:
+\begin{align}
+    \Lambda'(Uf_1, \ldots, Uf_p) = \Lambda(f_1, \ldots, f_p)
+\end{align}
+for all $f_1, \ldots, f_p \in X(\Omega)$. Let $f,g \in X(\Omega)$ satisfy $fg=0$ almost everywhere. Let $\phi \in C_c^\infty(\Omega')$ be arbitrary and choose some $\chi \in C_c^\infty(\Omega')$ such that $\chi=1$ on $\operatorname{supp}(\phi)$. Since \(C^\infty_c(\Omega') \subset X(\Omega')\) and \(U\) maps \(X(\Omega)\) onto \(X(\Omega')\), it follows that $U^{-1}\phi$, $U^{-1}\chi \in X(\Omega)$. We set
+\begin{align}
+    \begin{cases}
+        f_1 = f, \\
+        f_2 = g, \\
+        f_3 = U^{-1} \phi, \\
+        f_4 = \cdots = f_p = U^{-1} \chi,
+    \end{cases}
+\end{align}
+where the last set of equalities is omitted if $p=3$. Since each $f_i \in X(\Omega)$, by vertex equivalence, we have
+\begin{align}
+    \lambda \int_\Omega f g \, (U^{-1} \phi)(U^{-1} \chi)^{p-3} \, dx = \lambda' \int_{\Omega'} (Uf)(Ug)\,\phi\,\chi^{p-3} \, dx = \lambda' \int_{\Omega'} (Uf)(Ug)\,\phi \, dx .
+\end{align}
+The left-hand side vanishes because $fg=0$ almost everywhere. Since $\lambda'>0$ and $\phi\in C_c^\infty(\Omega')$ is arbitrary, it follows that $(Uf)(Ug)=0$ almost everywhere on $\Omega'$.
+
+It remains to extend this result from \(X(\Omega)\) to \(L^2(\Omega)\). Let $f, g \in L^2(\Omega)$ satisfy $fg = 0$ almost everywhere. Without loss of generality, we may choose representatives of \(f\) and \(g\) in \(L^2(\Omega)\) whose sets of nonzero values are disjoint. That is, there exist disjoint measurable sets $A, B \subset \Omega$ such that $f=0$ outside $A$ and $g=0$ outside $B$.
+
+By inner regularity of the finite measures $|f|^2 dx$ and $|g|^2 dx$, there exist disjoint compact sets $K_m \subset A$ and $L_m \subset B$ such that
+\begin{align}
+    \|f - f\mathbf1_{K_m}\|_2 \to 0, \qquad \|g - g\mathbf1_{L_m}\|_2 \to 0.
+\end{align}
+Since $K_m$ and $L_m$ are disjoint compact subsets of $\Omega$, there exist disjoint open sets $V_m,W_m \subset \Omega$ satisfying \(K_m \subset V_m\) and \(L_m \subset W_m\). By density of $C_c^\infty(V_m)$ in $L^2(V_m)$ and of $C_c^\infty(W_m)$ in $L^2(W_m)$, we may choose $f_m \in C_c^\infty(V_m)$ and $g_m \in C_c^\infty(W_m)$ such that
+\begin{align}
+    \|f_m - f\mathbf1_{K_m}\|_2 < \frac{1}{m}, \qquad \|g_m - g\mathbf1_{L_m}\|_2 < \frac{1}{m}.
+\end{align}
+By the triangle inequality, $f_m \to f$ and $g_m \to g$ in $L^2(\Omega)$. Moreover, each $f_m g_m = 0$ since $V_m \cap W_m = \emptyset$. Since each $f_m,g_m \in X(\Omega)$, the preceding argument gives $(Uf_m)(Ug_m)=0$ almost everywhere. Since $U$ is unitary, $Uf_m\to Uf$ and $Ug_m\to Ug$ in $L^2(\Omega')$. By H\"older's inequality,
+\begin{align}
+    \|(Uf_m)(Ug_m) - (Uf)(Ug)\|_1 \leq \|Uf_m\|_2 \|Ug_m-Ug\|_2 + \|Uf_m-Uf\|_2 \|Ug\|_2 \to 0.
+\end{align}
+Hence, $(Uf)(Ug)=0$ almost everywhere, and $U$ is disjointness-preserving.
+\end{proof}
+
+\begin{theorem}[Rigidity Theorem]
+\label{thm:rigidity}
+Fix some integer \(d \geq 1\). Let $\Omega, \Omega' \subset \R^d$ be bounded domains that are regular in capacity, and let $\lambda, \lambda'>0$. Suppose that $(\Omega,\lambda)$ and $(\Omega',\lambda')$ are spectral--vertex equivalent for an integer \(p \geq 3\). Then $\lambda=\lambda'$ and there is a rigid motion $R \in E(d)$ such that $\Omega'= R \Omega$. Conversely, if $\Omega'= R \Omega$ for some $R\in E(d)$ and $\lambda' = \lambda$, then $(\Omega,\lambda)$ and $(\Omega',\lambda')$ have the same spectral--vertex data.
+\end{theorem}
+
+\begin{proof}
+The converse is trivial. Let $\Omega' = R\Omega$ for some $R\in E(d)$, and consider $u'_n = u_n\circ R^{-1}$. Since the Laplace operator commutes with rigid motions, \(\omega_n = \omega_n'\). By a change of variables, \(\Lambda_{i_1 \cdots i_p} = \Lambda'_{i_1 \cdots i_p}\).
+
+Suppose now $(\Omega,\lambda)$ and $(\Omega',\lambda')$ have the same spectral--vertex data, with eigenbases \(\{u_n\}\) and \(\{u_n'\}\) chosen so that $\omega_n=\omega'_n$ and $\Lambda_{i_1 \cdots i_p}=\Lambda'_{i_1 \cdots i_p}$. Let $U: L^2(\Omega) \to L^2(\Omega')$ be the unitary such that $U u_n = u'_n$. By the spectral theorem and equality of the eigenvalues, $U$ maps $D(-\Delta)$ onto
+$D(-\Delta')$ and satisfies, for all \(f \in D(-\Delta)\),
+\begin{align}
+    U(-\Delta)f=(-\Delta')Uf.
+\end{align}
+Thus, $U$ intertwines the Dirichlet Laplace operators in the sense of \cite[Def.~2.7]{AK}. By Lemma~\ref{lem:disjointness}, \(U\) is also disjointness-preserving in the sense of \cite[Def.~2.10]{AK}. Thus, by \cite[Cor.~6.5]{AK}, there exist an isometry \(Q \in E(d)\) with \(Q\Omega' = \Omega\) and a constant \(c \in \mathbb{R} \setminus \{0\}\) such that, for all \(f \in L^2(\Omega)\),
+\begin{align}
+    Uf &= cf \circ Q.
+\end{align}
+
+Since \(Q\) preserves the Lebesgue measure, it follows that \(\|Uf\|_2 = |c|\|f\|_2\). Additionally, since \(U\) is unitary, it follows that \(c = \pm 1\).
+
+It remains to show that the coupling constants agree. Consider any $f\in C_c^\infty(\Omega)$ with $f \geq 0$ and $f \not \equiv 0$. By vertex equivalence \(U^*\Lambda' = \Lambda\) on \(X(\Omega)\) with $f_1=\dots=f_p=f$,
+\begin{align}
+  \lambda \int_\Omega f^p \, dx = \lambda' \int_{\Omega'} \left(c f \circ Q \right)^p \, dx = \lambda' c^p \int_\Omega f^p \, dx.
+\end{align}
+
+Since \(f\) was arbitrary, it follows that $\lambda = c^p \lambda'$. Since $\lambda,\lambda'>0$ by assumption, it must be that $c^p=1$. Thus, $\lambda=\lambda'$. Finally, define $R:=Q^{-1}\in E(d)$. Thus, $\Omega'=R\Omega$. Since \(R\) is a homeomorphism and homeomorphisms also preserve boundaries, \(\Gamma' = R \Gamma\).
+\end{proof}
+
+\begin{remark}
+Since $U$ is unitary, the constant $c \in \R \setminus \{0\}$ found at the end of the proof of Theorem~\ref{thm:rigidity} must satisfy $c = \pm 1$. Since the $p$-vertex is preserved, we have $c=1$ when $p$ is odd. When \(p\) is even, both signs remain possible. This ambiguity for even $p$ reflects the global $\mathbb Z_2$ symmetry $\phi \mapsto -\phi$ of the $\phi^p$ interaction. For odd $p$, this symmetry is broken, and the vertex data distinguish the two signs.
+\end{remark}
+
+\begin{corollary}[Rigidity up to sets of zero capacity]
+Let $\Omega, \Omega' \subset \R^d$ be bounded domains, and let $\lambda, \lambda' > 0$. Suppose that $(\Omega, \lambda)$ and $(\Omega', \lambda')$ are spectral--vertex equivalent for an integer $p\geq3$. Then $\lambda = \lambda'$ and there exists a rigid motion $R\in E(d)$ such that
+\begin{align}
+    \widetilde\Omega' = R\widetilde\Omega, \qquad \operatorname{cap}(\Omega' \triangle R \Omega) = 0,
+\end{align}
+where $\triangle$ denotes symmetric difference.
+\end{corollary}
+
+\begin{proof}
+By \cite[Section~6]{AK}, every open set $\Omega \subseteq \R^d$ admits a unique capacity-regular hull $\widetilde\Omega \subseteq \R^d$ such that $\Omega \subseteq \widetilde\Omega$ and $\operatorname{cap}(\widetilde\Omega \setminus \Omega) = 0$. In particular, this implies \(L^2(\widetilde\Omega) = L^2(\Omega)\) and \(-\Delta_{\widetilde\Omega} = -\Delta_{\Omega}\). Since the Laplace operators coincide, we may choose the same real orthonormal eigenbasis \(\{u_n\}\) for both. As such, \(\Omega\) and \(\widetilde\Omega\) share the same spectrum. Since \(\widetilde\Omega \setminus \Omega\) has zero Lebesgue measure, we also have that
+\begin{align}
+    \Lambda_{\widetilde\Omega, \, i_1\cdots i_p} = \lambda \int_{\widetilde\Omega} u_{i_1} \cdots u_{i_p} \, dx = \lambda \int_\Omega u_{i_1} \cdots u_{i_p} \, dx = \Lambda_{\Omega, \, i_1\cdots i_p}.
+\end{align}
+Therefore, \((\Omega,\lambda)\) and \((\widetilde\Omega,\lambda)\) are spectral--vertex equivalent.
+
+Now, let $\widetilde\Omega$ and $\widetilde\Omega'$ denote the unique capacity-regular hulls of $\Omega$ and $\Omega'$, respectively. Since \(\widetilde\Omega \subset \overline{\Omega}\) and \(\widetilde\Omega' \subset \overline{\Omega}'\), the hulls are bounded. From the preceding argument, $(\widetilde\Omega, \lambda)$ and $(\widetilde\Omega',\lambda')$ are spectral--vertex equivalent. By the rigidity theorem, $\lambda = \lambda'$ and $\widetilde\Omega' = R\widetilde\Omega$ for some $R\in E(d)$. Thus, the symmetric difference is given by
+\begin{align}
+    \Omega'\triangle R\Omega = (\Omega' \setminus R\Omega) \cup (R\Omega \setminus \Omega') \subseteq R(\widetilde\Omega \setminus \Omega) \cup (\widetilde\Omega' \setminus \Omega').
+\end{align}
+
+By subadditivity and the invariance of capacity under rigid motions,
+\begin{align}
+    \operatorname{cap}(\Omega'\triangle R\Omega) &\leq \operatorname{cap}(\widetilde\Omega\setminus\Omega) + \operatorname{cap}(\widetilde\Omega'\setminus\Omega') = 0.
+\end{align}
+\end{proof}
+
+\begin{remark}
+This corollary shows that the spectral--vertex data determine the shape of an arbitrary bounded domain up to rigid motion and sets of zero capacity. This ambiguity cannot be avoided; removing a closed set of zero capacity, such as a single point in two dimensions, changes neither the Dirichlet spectrum nor the interaction vertex coefficients. In this sense, regularity in capacity is the weakest domain-regularity assumption under which exact geometric rigidity holds for bounded domains.
+\end{remark}
+
+\section{Reconstruction Procedure}
+\label{sec:recon}
+
+We now present a reconstruction procedure that recovers the coupling constant $\lambda$ and determines the boundary $\Gamma$ of a drum $(\Omega,\lambda)$ up to congruence. This procedure also provides a second proof of the rigidity theorem.
+
+The procedure does not assume any knowledge of the shape of $\Omega$. Its only inputs are the eigenvalues $\{\omega_n\}$ and the \(p\)-vertex coefficients $\{\Lambda_{i_1 \cdots i_p}\}$, computed in some real orthonormal eigenbasis. The corresponding eigenfunctions $u_n$ themselves are not part of the data. We therefore distinguish between the abstract energy eigenstates and their position representations using bra-ket notation.
+
+\paragraph{Notation.} Fix some integer \(p \geq 3\) and define \(q := p-2\). For a multi-index \(K := (k_1, \ldots, k_q) \in \mathbb{N}^q\), define
+\begin{align}
+    \omega_K := \omega_{k_1} + \cdots + \omega_{k_q}, \qquad u_K := u_{k_1} \cdots u_{k_q}, \qquad [L]^q := \{K \in \mathbb{N}^q \, : \, k_1, \ldots, k_q \leq L\}.
+\end{align}
+Additionally, the \(p\)-vertex coefficients can be written as
+\begin{align}
+    \Lambda_{ijK} := \Lambda_{ijk_1...k_q} = \lambda \int_\Omega u_i u_j u_K \, dx.
+\end{align}
+
+\paragraph{Energy basis.} Let $\mathcal E$ be a separable real Hilbert space with a countable orthonormal basis $\{\ket{n}\}$, for example $\ell^2(\mathbb N)$ with its standard basis. We may think of $\ket{n}$ as the abstract $n$-th eigenmode, with eigenvalue $\omega_n$. An arbitrary vector $\ket{\psi}\in\mathcal E$ can be expanded as
+\begin{align}
+    \ket{\psi} = \sum_n \bra{n}\ket{\psi}\ket{n},
+\end{align}
+where the real numbers $\bra{n}\ket{\psi}$ are its amplitudes in the energy basis. The resolution of the identity is
+\begin{align}
+    \mathbb I = \sum_n \ket{n}\bra{n},
+\end{align}
+and the inner product on \(\mathcal{E}\) can be written as
+\begin{align}
+    \bra{\phi}\ket{\psi} = \sum_n \bra{\phi}\ket{n}\bra{n}\ket{\psi}.
+\end{align}
+
+Additionally, any bounded operator $T$ on $\mathcal E$ is determined by its matrix elements $\bra{i}T\ket{j}$ in this basis, since $T\ket{j}=\sum_i\bra{i}T\ket{j}\ket{i}$ for every $j$.
+
+\paragraph{Position representation.} Since $\{\ket{n}\}$ and $\{u_n\}$ are orthonormal bases of $\mathcal E$ and $\Hilb$, respectively, there is a unique unitary map \(W: \mathcal{E} \to \Hilb\) with \(W\ket{n} = u_n\). For any $\ket{\psi} \in \mathcal E$, we define its position representation to be
+\begin{align}
+    \bra{x}\ket{\psi} := (W\ket{\psi})(x).
+\end{align}
+This expression is defined for almost every $x\in\Omega$. Inserting the resolution of the identity gives
+\begin{align}
+    \bra{x}\ket{\psi} = \sum_n \bra{x}\ket{n}\bra{n}\ket{\psi},
+\end{align}
+where the series converges in $L^2(\Omega)$, but not necessarily pointwise. By interior elliptic regularity, each Dirichlet eigenfunction has a smooth representative on $\Omega$, so that \(u_n(x) = \bra{x}\ket{n}\) pointwise for all \(x\in\Omega\). Thus, the eigenfunctions $u_n(x)=\bra{x}\ket{n}$ are not only the position representations of the abstract eigenstates \(\ket{n}\), but also the matrix elements of the change of basis from the energy eigenbasis to the position representation.
+
+Since $W$ is unitary, the inner product takes the position-space form
+\begin{align}
+    \bra{\phi}\ket{\psi} = \langle W\phi, W\psi\rangle_{L^2(\Omega)} = \int_\Omega \bra{\phi}\ket{x}\bra{x}\ket{\psi}\,dx.
+\end{align}
+
+The notation $\bra{x}\ket{\psi}$ refers only to the evaluation of $W\ket{\psi}$ at $x$. The symbol \(\bra{x}\) is not a bounded functional on $\mathcal E$, nor is $\ket{x}$ a vector in $\mathcal E$. Since we have not set up a rigged Hilbert space, $\bra{x}$ and $\ket{x}$ do not denote generalized position states.
+
+\paragraph{Spectral--vertex data.} The unitary $W$ allows us to represent the Dirichlet Laplace operator and the interaction vertex in the abstract
+Hilbert space $\mathcal E$. The Dirichlet Laplace operator becomes the diagonal operator
+\begin{align}
+    A := W^{-1}(-\Delta)W, \qquad A\ket{n}=\omega_n\ket{n},
+\end{align}
+and the interaction vertex \(\Lambda\) becomes the $p$-linear form $W^*\Lambda$ on $W^{-1}X(\Omega)$, defined by
+\begin{align}
+    (W^*\Lambda)(\ket{\psi_1}, \ldots, \ket{\psi_p}) := \Lambda(W\ket{\psi_1}, \ldots, W\ket{\psi_p}).
+\end{align}
+
+Thus, the given spectral--vertex data are precisely
+\begin{align}
+    \omega_n=\bra{n}A\ket{n}, \qquad \Lambda_{i_1\cdots i_p} = (W^*\Lambda)(\ket{i_1}, \ldots, \ket{i_p}).
+\end{align}
+
+Additionally, for each multi-index $K \in \mathbb N^q$, the vertex coefficients $\{\Lambda_{ijK}\}_{i,j}$ determine a bounded operator $V_K$ on $\mathcal E$. Indeed, the bounded multiplication operator $\lambda M_{u_K}$ on $\Hilb$ corresponds to the operator \(V_K := W^{-1}(\lambda M_{u_K})W\). The matrix elements of each operator \(V_K\) are given by
+\begin{align}
+    \bra{i}V_K\ket{j} = \lambda\int_\Omega u_i\,u_K\,u_j\,dx = \Lambda_{ijK}.
+\end{align}
+Since bounded operators are uniquely determined by their matrix elements, each $V_K$ is determined entirely by the given data. Moreover, the operators $\{V_K\}_K$ are self-adjoint and commute pairwise since they are unitarily equivalent to real multiplication operators. Thus, the $p$-vertex coefficients encode multiplication by products of $q$ eigenfunctions, without requiring knowledge of the eigenfunctions themselves.
+
+Although each drum has its own Hilbert space $L^2(\Omega)$, a choice of eigenbasis identifies it with the same abstract space $\mathcal E$ through the unitary map \(W\). For another drum $\Omega'$ with corresponding unitary $W'$, the map
+\begin{align}
+    U=W'W^{-1}:L^2(\Omega)\to L^2(\Omega')
+\end{align}
+is a unitary that satisfies $Uu_n=u_n'$, as in the proof of Theorem~\ref{thm:rigidity}. Consequently, two drums are spectral--vertex equivalent precisely when their eigenbases can be chosen so that they give the same diagonal operator $A$ and the same family of operators $\{V_K\}_K$ on $\mathcal E$.
+
+\subsection{The procedure}
+\label{ssec:procedure}
+
+The basic idea behind the reconstruction procedure is to recover the \(q\)-fold products of transition amplitudes $\{u_K(x)\}_K$ and then determine their geometry. Each point $x \in \Omega$ carries an array of such products:
+\begin{align}
+    \iota(x) := \{\lambda u_K(x)\}_{K \in \N^q} \in \R^{\N^q}.
+\end{align}
+
+The arrays and the coordinates $x$ that label them are unknown. The operators $V_K$ allow us to recover the arrays as approximate joint eigenvalues. We then use the heat kernel to recover local distances and the distance to the boundary.
+
+The procedure has five steps. We first construct a space of candidate points. We then recover local distances from the heat kernel and determine the coupling constant. The distance to the boundary identifies which of the candidate points correspond to interior points of the drum. Finally, we embed these points into $\R^d$ and recover the boundary.
+
+\paragraph{Step 1: Candidate points.} For any $K \in \N^q$, let $V_K$ be the bounded operator on $\mathcal E$ with matrix elements $\bra{i} V_K \ket{j} = \Lambda_{ijK}$. An array $\xi \in \R^{\N^q}$ is an approximate joint eigenvalue of the family of operators $\{V_K\}_K$ if, for all $L \in \N$ and $\varepsilon > 0$, there exists a unit vector $\ket{\psi} \in \E$ such that
+\begin{align}
+    \sum_{K\in[L]^q} \|(V_K-\xi_K)\ket{\psi}\|^2 < \varepsilon.
+\end{align}
+Such a vector \(\ket{\psi}\) is called an $(L,\varepsilon)$-approximate joint eigenvector with eigenvalue $\xi$. Equivalently, we may define
+\begin{align}
+    m_L(\xi) := \inf_{\substack{\ket{\psi} \in \mathcal E, \\ \|\psi\|=1}} \left( \sum_{K\in[L]^q}\bigl\|(V_K-\xi_K)\ket{\psi}\bigr\|^2 \right).
+\end{align}
+The approximate joint eigenvalue condition is then $m_L(\xi) = 0$ for every $L\in\N$. We define the set of candidate points by
+\begin{align}
+    \Sigma := \left\{\xi \in \R^{\N^q} \, : \, m_L(\xi) = 0 \ \forall L \in \N\right\},
+\end{align}
+equipped with the product topology induced from $\R^{\N^q}$.
+%We write \(\R^{\mathbb N^q}\) for the space of arrays \(\xi = \{\xi_K\}_{K \in \mathbb N^q}\) equipped with the product topology. Since \(\mathbb N^q\) is countable, this topology is induced by a metric, which we denote by \(\varrho\). Hence, closures, continuity, and compactness can all be described by sequences, with convergence meaning coordinatewise convergence.
+
+\paragraph{Step 2: Heat kernel, local distance, and coupling constant.} For any $\xi, \eta \in \Sigma$ and $t>0$, define the functions
+\begin{align}
+  k_t(\xi, \eta) := \sum_{K\in\N^q} e^{-t \omega_K} \xi_K \eta_K, \qquad \rho(\xi, \eta) := \left(\liminf_{t \to 0}
+    \left(-\frac{4t}{q} \log k_t(\xi,\eta)\right)\right)^{1/2},
+\end{align}
+with the convention that $\log(0) = -\infty$. Lemma~\ref{lem:rho} shows that the $\liminf$ is nonnegative. The coupling constant is recovered using
+\begin{align}
+    \hat\lambda := \sup_{\xi \in \Sigma}\left( \limsup_{t \to 0} \left((4\pi t)^{dq/2} k_t(\xi, \xi)\right)^{1/2}\right).
+\end{align}
+Proposition~\ref{prop:coupling} shows that $\hat\lambda=\lambda$.
+
+\paragraph{Step 3: Distance to the boundary and interior points.} For any array \(\xi \in \Sigma\), define
+\begin{align}
+  \hat\delta(\xi) := \left(\liminf_{t \to 0} \left(-t \log\left(1-(4\pi t)^{d/2}\left(\frac{k_t(\xi, \xi)}{\hat\lambda^{2}}\right)^{1/q} \right)\right)\right)^{1/2}.
+\end{align}
+By Proposition~\ref{prop:coupling}, $\hat\delta \in [0, \infty]$ with the convention that $\log(0) = -\infty$. Corollary~\ref{cor:interior} shows that, if \(\xi\) corresponds to an interior point of \(\Omega\), then $\hat\delta$ is equal to the distance to the boundary $\Gamma$. Similarly, Proposition~\ref{prop:cluster} shows that, if \(\xi\) corresponds to a boundary cluster point, then $\hat\delta = 0$. We therefore define the set of reconstructed interior points to be
+\begin{align}
+    \mathcal X := \{\xi\in\Sigma:\hat\delta(\xi)>0\}.
+\end{align}
+
+\paragraph{Step 4: Embedding.} For all $\xi \in \mathcal X$ and $r > 0$, define the open ball
+\begin{align}
+    B_\rho(\xi, r) := \{\eta \in \mathcal X:\rho(\xi, \eta) <r \}.
+\end{align}
+
+A local $\rho$-isometry is a map $\Theta: \mathcal X \to \R^d$ such that, for all \(\xi \in \mathcal X\), there exists a radius \(r > 0\) with $|\Theta(\eta)-\Theta(\eta')| = \rho(\eta,\eta')$ for all $\eta, \eta' \in B_\rho(\xi, r)$. Many such maps \(\Theta\) may exist. Proposition~\ref{prop:pieces} shows how such a map can be assembled by gluing together local charts, which can be chosen canonically to be
+\begin{align}
+    U_\xi := B_\rho(\xi, \hat\delta(\xi)).
+\end{align}
+
+Corollary~\ref{cor:interior} and Lemma~\ref{lem:pairing}(c) show that $U_\xi$ corresponds to the Euclidean ball centred at the associated point of $\Omega$ with radius equal to its distance to the boundary.
+
+\paragraph{Step 5: Domain and boundary.}
+
+Using the embedding $\Theta: \mathcal X \to \R^d$, for all \(w \in \R^d\), define the function
+\begin{align}
+  \hat F(w) := \sup_{\xi \in \mathcal X} \left(\hat \delta(\xi) - |w -\Theta(\xi)|\right).
+\end{align}
+
+We then recover the domain and its boundary using
+\begin{align}
+    \hat\Omega &:= \{w \in \R^d \, : \, \hat F(w) > 0\} = \bigcup_{\xi \in \mathcal X} B\left(\Theta(\xi), \hat \delta(\xi)\right), \\ \hat\Gamma &:= \{w \in \R^d \, : \, \hat F(w) = 0\}.
+\end{align}
+
+The output of the procedure is \(\hat\lambda\), \(\hat\Omega\), and \(\hat\Gamma\).
+
+\begin{theorem}
+\label{thm:recon}
+Let $\Omega \subset \R^d$ be a bounded domain that is regular in capacity, and let $\lambda>0$. Each step of the reconstruction procedure outlined in Subsection~\ref{ssec:procedure} is well-defined and uses only the given spectral--vertex data. Moreover,
+\begin{enumerate}[label=(\roman*)]
+    \item The recovered coupling constant satisfies $\hat\lambda = \lambda$.
+    \item $\mathcal X = \iota(\Omega)$, where $\iota(x) := \{\lambda u_K(x)\}_{K\in\N^q}$, and $\iota: \Omega \to \mathcal X$ is a homeomorphism.
+    \item For every $x\in\Omega$, the \(\liminf\) defining $\hat\delta(\iota(x))$ is a limit and equals $\dist(x, \Gamma)$.
+    \item For any local $\rho$-isometry $\Theta$, there exists a unique rigid motion $R\in E(d)$ such that $\Theta(\iota(x)) = Rx$ for all $x\in\Omega$. In particular, \(\Theta(\mathcal X) = R\Omega\).
+    \item The function $\hat F: \R^d \to \R$ equals $F \circ R^{-1}$, where $F$ is the signed distance to $\Gamma$, positive inside \(\Omega\). Hence, $\hat \Omega = \Theta(\mathcal X) = R\Omega$ and $\hat\Gamma = R\Gamma$.
+\end{enumerate}
+\end{theorem}
+
+The proof of Theorem~\ref{thm:recon} occupies the remainder of this section.
+
+\subsection{Required Lemmas}
+\label{ssec:required}
+
+Throughout this subsection, $\Omega \subset \R^d$ is a bounded open set with boundary $\Gamma$. Unless otherwise stated, no boundary regularity condition is assumed.
+
+\subsubsection{Eigenfunctions and the Heat Kernel}
+\label{sssec:facts}
+
+Let $p_t$ denote the Dirichlet heat kernel associated with $-\Delta$, so that, for $t>0$ and $f\in L^2(\Omega)$,
+\begin{align}
+    (e^{t\Delta}f)(x) = \int_\Omega p_t(x,y)f(y)\,dy
+\end{align}
+for almost every $x\in\Omega$. Similarly, define the free heat kernel associated with \(-\Delta_{\R^d}\) by
+\begin{align}
+    G_t(r) := (4\pi t)^{-d/2}e^{-r^2/(4t)}.
+\end{align}
+
+By domain monotonicity,
+\begin{align}
+    0 \leq p_t(x,y) \leq G_t(|x-y|)
+\end{align}
+for almost every $x,y\in\Omega$ \cite[\S2.1]{D} (not sure if citation is needed here).
+
+\begin{lemma}[Eigenfunction and heat-trace bounds]
+\label{lem:eigen}
+For every \(n \in \mathbb{N}\), the Dirichlet eigenfunction $u_n$ has a smooth representative on $\Omega$ satisfying
+\begin{align}
+    |u_n(x)|^2 \leq \left(\frac{e\omega_n}{2\pi d}\right)^{d/2}
+\end{align}
+for all $x\in\Omega$. Moreover, for every $t>0$,
+\begin{align}
+    \sum_n e^{-t\omega_n} \leq \frac{|\Omega|}{(4\pi t)^{d/2}},
+    \qquad
+    \sum_n \omega_n^{d/2}e^{-t\omega_n} < \infty.
+\end{align}
+In particular, every product $u_K$ is bounded, and every vertex coefficient \(\Lambda_{ijK}\) is finite.
+\end{lemma}
+
+\begin{proof}
+By interior elliptic regularity, each $u_n$ has a smooth representative on $\Omega$. Since $e^{t\Delta}u_n=e^{-t\omega_n}u_n$, by domain monotonicity and Cauchy--Schwarz, we have
+\begin{align}
+    |u_n(x)| &= e^{t\omega_n} \left|\int_\Omega p_t(x,y)u_n(y)\,dy\right| \\
+    &\leq e^{t\omega_n} \int_\Omega G_t(|x-y|)|u_n(y)|\,dy\\
+    &\leq e^{t\omega_n} \left(\int_{\R^d}G_t(|x-y|)^2\,dy\right)^{1/2}
+      \|u_n\|_2
+\end{align}
+for almost every $x\in\Omega$. Since $\|u_n\|_2=1$, choosing $t = d/(4\omega_n)$ gives
+\begin{align}
+    |u_n(x)|^2 \leq \left(\frac{e\omega_n}{2\pi d}\right)^{d/2}.
+\end{align}
+Since $u_n$ is continuous, this bound holds for every $x\in\Omega$. Since \(\{u_n\}\) is also an orthonormal basis of \(L^2(\Omega)\), Bessel's inequality gives
+\begin{align}
+    \sum_n e^{-t\omega_n}|u_n(x)|^2 &= \sum_n \left|\int_\Omega p_{t/2}(x,y) u_n(y) \, dy\right|^2\\
+    &\leq \int_\Omega p_{t/2}(x,y)^2 \, dy \\
+    &\leq \int_{\mathbb R^d}G_{t/2}(|x-y|)^2 \, dy \\
+    &= G_t(0) = \frac1{(4\pi t)^{d/2}}.
+\end{align}
+\end{proof}

@@ -2,6 +2,8 @@
 
 import { Plane2D } from './view2d.js';
 import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick } from './geometry.js';
+import { FreeformEditor, FREEFORM_PRESETS, cloneLoops, validateLoops, measureLoops, domainSpec } from './freeform.js';
+import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_PRESETS, fmtNum } from './formula.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
 import { Phi4Dynamics } from './dynamics.js';
@@ -25,7 +27,14 @@ const PRESETS = {
 };
 
 const state = {
-  pts: [], undo: [], redo: [], snap: false,
+  // the drum is set in one of three modes, each keeping its own drum and undo history:
+  // 'polygon' (state.pts), 'freeform' (state.ff, see freeform.js) and 'formula' (state.fx)
+  mode: 'polygon',
+  hist: { polygon: { undo: [], redo: [] }, freeform: { undo: [], redo: [] }, formula: { undo: [], redo: [] } },
+  views: {},                       // the 2D view of each mode
+  ff: { loops: FREEFORM_PRESETS.disk() }, ffVersion: 0,
+  fx: { text: '1' }, fxCompiled: null, fxSample: null, fxError: null, fxHover: null,
+  pts: [], undo: null, redo: null, snap: false,
   locked: false, busy: false, view3d: false,
   sol: null, modeData: null,
   playing: false, t: 0, speed: 1, tMax: 10, tDrag: false,
@@ -47,16 +56,54 @@ const pct = (x) => `${(100 * x).toFixed(Math.abs(x) < 0.01 ? 2 : 1)} %`;
 let toastTimer = null;
 const app = {
   state,
-  pushUndo() {
-    state.undo.push(state.pts.map((p) => [...p]));
-    if (state.undo.length > 300) state.undo.shift();
-    state.redo = [];
+  // the current mode's drum, for undo/redo
+  snapshot() {
+    if (state.mode === 'freeform') return cloneLoops(state.ff.loops);
+    if (state.mode === 'formula') return state.fx.text;
+    return state.pts.map((p) => [...p]);
   },
+  restore(snap) {
+    if (state.mode === 'freeform') app.setFreeform(snap);
+    else if (state.mode === 'formula') app.setFormula(snap);
+    else app.setPolygon(snap);
+  },
+  pushUndo() {
+    state.undo.push(app.snapshot());
+    if (state.undo.length > 300) state.undo.shift();
+    state.redo.length = 0;
+    refreshButtons();
+  },
+  dropUndo() { state.undo.pop(); refreshButtons(); },
   setPolygon(pts) {
     state.pts = pts;
     state.polyVersion++;
     onPolygonChanged();
   },
+  setFreeform(loops) {
+    state.ff = { loops };
+    state.ffVersion++;
+    state.polyVersion++;
+    onPolygonChanged();
+  },
+  // opts.fromInput: typed in the formula box (which then keeps its text and cursor)
+  setFormula(text, opts = {}) {
+    state.fx = { text };
+    compileFx();
+    if (!opts.fromInput && $('fxInput').value !== text) $('fxInput').value = text;
+    autoGrow($('fxInput'));
+    state.polyVersion++;
+    onPolygonChanged();
+    if (!opts.fromDrag) fxGraph.fitRange();
+    fxGraph.dirty = true;
+  },
+  // the drum as closed polylines, for drawing (formula mode)
+  displayLoops() {
+    if (state.mode === 'formula') return state.locked && state.sol && state.sol.loops ? state.sol.loops
+      : state.fxSample && state.fxSample.pts ? [state.fxSample.pts] : [];
+    return [];
+  },
+  onGraphHover(x) { state.fxHover = x; drawFxPreview(); },
+  onBrushWidth(w) { updateBrushLabel(w); },
   deleteVertex(i) {
     const cand = state.pts.filter((_, k) => k !== i);
     if (cand.length >= 3 && !isSimple(cand)) { app.toast('Deleting that vertex would make the boundary cross itself.'); return; }
@@ -75,6 +122,135 @@ const app = {
 
 const plane = new Plane2D($('plane'), app);
 plane.view.scale = Math.min(plane.W, plane.H) / 12;
+const ffEditor = new FreeformEditor(plane, app);
+const fxGraph = new FormulaGraph($('graph'), app);
+
+// ------------------------------------------------------------------ formula
+function compileFx() {
+  const text = state.fx.text;
+  state.fxError = null;
+  try {
+    state.fxCompiled = compileFormula(text);
+    state.fxSample = sampleFormula(state.fxCompiled);
+    if (state.fxSample.error) state.fxError = state.fxSample.error;
+  } catch (err) {
+    state.fxCompiled = null;
+    state.fxSample = null;
+    state.fxError = err.pos !== undefined ? `${err.message} (at character ${err.pos + 1})` : err.message;
+  }
+  $('fxError').textContent = state.fxError || '';
+  $('fxError').classList.toggle('hidden', !state.fxError);
+  $('fxInput').classList.toggle('invalid', !!state.fxError);
+  drawFxPreview();
+}
+function drawFxPreview() {
+  if (state.mode !== 'formula') return;
+  drawDrumPreview($('fxPreview'), state.fxSample, state.fxHover, state.fxCompiled && state.fxCompiled.f);
+}
+function updateBrushLabel(w) {
+  $('fxBrush').innerHTML = `<b>Drag the curve</b> to add a bump of width w = ${fmtNum(w)} (scroll to change w; hold Shift for a spike).`;
+}
+function autoGrow(el) {
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(160, el.scrollHeight + 2)}px`;
+}
+let fxTyping = null;
+$('fxInput').addEventListener('input', (e) => {
+  if (!fxTyping) app.pushUndo();          // one undo step per burst of typing
+  clearTimeout(fxTyping);
+  fxTyping = setTimeout(() => { fxTyping = null; }, 900);
+  app.setFormula(e.target.value, { fromInput: true });
+});
+$('fxInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!$('btnContinue').disabled) $('btnContinue').click(); }
+});
+$('fxPreset').onchange = (e) => {
+  const t = FORMULA_PRESETS[e.target.value];
+  e.target.value = '';
+  if (t === undefined || state.locked) return;
+  app.pushUndo();
+  app.setFormula(t);
+};
+
+// ------------------------------------------------------------------ freeform
+$('ffPreset').onchange = (e) => {
+  const v = e.target.value;
+  e.target.value = '';
+  if (!v || state.locked) return;
+  let loops;
+  if (v === 'polygon') {
+    if (state.pts.length < 3 || !isSimple(state.pts)) { app.toast('Draw a polygon in the Polygon mode first.'); return; }
+    loops = [{ pts: state.pts.map((p) => [...p]), corner: state.pts.map(() => true) }];
+  } else loops = FREEFORM_PRESETS[v]();
+  app.pushUndo();
+  app.setFreeform(loops);
+  plane.fitTo(ffEditor.fine()[0].pts, 0.45);
+};
+
+// ------------------------------------------------------------------ modes
+const MODE_EDIT = { polygon: 'Edit polygon', freeform: 'Edit drum', formula: 'Edit formula' };
+function setMode(m) {
+  if (m === state.mode || state.locked || state.busy) return;
+  state.views[state.mode] = { ...plane.view };
+  state.mode = m;
+  state.undo = state.hist[m].undo;
+  state.redo = state.hist[m].redo;
+  plane.editor = m === 'freeform' ? ffEditor : null;
+  plane.hover = null;
+  plane.drag = null;
+  if (state.views[m]) Object.assign(plane.view, state.views[m]);
+  else if (m === 'freeform') plane.fitTo(ffEditor.fine()[0].pts, 0.45);
+  plane.fieldCache = null;
+  for (const b of document.querySelectorAll('#modeSeg .seg-btn')) b.classList.toggle('active', b.dataset.mode === m);
+  for (const el of document.querySelectorAll('[data-for-mode]')) el.classList.toggle('hidden', !el.dataset.forMode.split(' ').includes(m));
+  $('btnEdit').textContent = MODE_EDIT[m];
+  $('btnClear').textContent = m === 'polygon' ? 'Clear' : 'Reset';
+  $('btnClear').title = m === 'polygon' ? 'Remove all vertices' : m === 'freeform' ? 'Back to the unit disk' : 'Back to f(x) = 1, the unit disk';
+  state.polyVersion++;
+  updateStage();
+  onPolygonChanged();
+  if (m === 'formula') { autoGrow($('fxInput')); drawFxPreview(); }
+}
+for (const b of document.querySelectorAll('#modeSeg .seg-btn')) b.onclick = () => setMode(b.dataset.mode);
+
+// Which canvas fills the stage: the 3D scene, the formula graph (formula mode while
+// editing, in 2D) or the plane.
+function updateStage() {
+  const graph = state.mode === 'formula' && !state.locked && !state.view3d;
+  $('graph').classList.toggle('hidden', !graph);
+  $('fxPreviewCard').classList.toggle('hidden', !graph);
+  $('plane').classList.toggle('hidden', state.view3d || graph);
+  if (graph) { layoutGraph(); fxGraph.dirty = true; drawFxPreview(); }
+  else if (!state.view3d) plane.resize();
+}
+function layoutGraph() {
+  fxGraph.resize();
+  const pr = $('panel').getBoundingClientRect(), cr = $('fxPreviewCard').getBoundingClientRect();
+  fxGraph.avoid = { left: pr.right, right: cr.width ? window.innerWidth - cr.left : 0 };
+}
+
+// the drum as the solver takes it
+function domainRequest() {
+  if (state.mode === 'polygon') return { vertices: state.pts.map((p) => [...p]) };
+  if (state.mode === 'freeform') return { domain: domainSpec(state.ff.loops) };
+  const s = state.fxSample;
+  return { domain: { loops: [s.pts], corners: [s.corner.map((c) => (c ? 1 : 0))] } };
+}
+// the drum as the 3D view shows it while it is edited
+function displayDomain() {
+  if (state.mode === 'polygon') return { loops: state.pts.length >= 3 ? [state.pts] : [], open: state.pts.length === 2 ? state.pts : null, dots: state.pts };
+  if (state.mode === 'freeform') return { loops: ffEditor.fine().map((F) => F.pts), dots: state.ff.loops.flatMap((L) => L.pts) };
+  return { loops: state.fxSample && state.fxSample.pts ? [state.fxSample.pts] : [], dots: [] };
+}
+let ffValid = { version: -1, error: null };
+function domainError() {
+  if (state.mode === 'polygon') return state.pts.length >= 3 && isSimple(state.pts) ? null : 'not a polygon';
+  if (state.mode === 'freeform') {
+    if (ffValid.version !== state.ffVersion) ffValid = { version: state.ffVersion, error: validateLoops(state.ff.loops) };
+    return ffValid.error;
+  }
+  return state.fxError || (state.fxSample && state.fxSample.pts ? null : 'no drum');
+}
 
 // The 3D view is loaded on demand so that the 2D editor works even without WebGL.
 let scene3d = null;
@@ -98,13 +274,24 @@ async function getScene3D() {
 function onPolygonChanged() {
   const pts = state.pts, n = pts.length;
   let info;
-  if (n === 0) info = 'No vertices yet. Click on the plane to add some.';
+  if (state.mode === 'freeform') {
+    const loops = state.ff.loops;
+    const np = loops.reduce((a, L) => a + L.pts.length, 0), nc = loops.reduce((a, L) => a + L.corner.filter(Boolean).length, 0);
+    const err = domainError();
+    const m = err ? null : measureLoops(loops);
+    info = `points: ${np}${nc ? ` (${nc} corner${nc > 1 ? 's' : ''})` : ''} · holes: ${loops.length - 1}` +
+      (m ? ` · area: ${fmt(m.area, 4)} · perimeter: ${fmt(m.perim, 4)}` : '');
+  } else if (state.mode === 'formula') {
+    const s = state.fxSample;
+    info = s && s.pts ? `area: ${fmt(s.area, 4)} · perimeter: ${fmt(s.perim, 4)}` +
+      (s.corner.some(Boolean) ? ` · corners: ${s.corner.filter(Boolean).length}` : '') : '';
+  } else if (n === 0) info = 'No vertices yet. Click on the plane to add some.';
   else if (n < 3) info = `vertices: ${n} · add ${3 - n} more`;
   else info = `vertices: ${n} · area: ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter: ${fmt(perimeter(pts), 4)}`;
   $('polyInfo').textContent = info;
   refreshButtons();
   plane.dirty = true;
-  if (state.view3d && scene3d) { scene3d.setPolygon(pts); scene3dPolyVersion = state.polyVersion; }
+  if (state.view3d && scene3d) { scene3d.setDomain(displayDomain()); scene3dPolyVersion = state.polyVersion; }
 }
 
 function refreshButtons() {
@@ -112,11 +299,14 @@ function refreshButtons() {
   const ed = !state.locked && !state.busy;
   $('btnUndo').disabled = !ed || !state.undo.length;
   $('btnRedo').disabled = !ed || !state.redo.length;
-  $('btnClear').disabled = !ed || !n;
-  $('preset').disabled = !ed;
+  $('btnClear').disabled = !ed || (state.mode === 'polygon' && !n);
+  for (const id of ['preset', 'ffPreset', 'fxPreset']) $(id).disabled = !ed;
+  $('fxInput').disabled = !ed;
+  for (const b of document.querySelectorAll('#modeSeg .seg-btn')) b.disabled = !ed;
+  $('modeSeg').title = ed ? '' : 'Click "Edit" first to change the drum';
   $('snap').disabled = !ed;                       // snapping only matters while editing
   $('snap').closest('label').classList.toggle('disabled', !ed);
-  $('btnContinue').disabled = !ed || n < 3 || !isSimple(state.pts);
+  $('btnContinue').disabled = !ed || !!domainError();
   $('btnContinue').classList.toggle('hidden', state.locked);
   $('btnEdit').classList.toggle('hidden', !state.locked);
   $('btnEdit').disabled = state.busy;
@@ -125,19 +315,24 @@ function refreshButtons() {
 }
 
 function undo() {
-  if (state.locked || !state.undo.length) return;
-  state.redo.push(state.pts.map((p) => [...p]));
-  app.setPolygon(state.undo.pop());
+  if (state.locked || state.busy || !state.undo.length) return;
+  state.redo.push(app.snapshot());
+  app.restore(state.undo.pop());
 }
 function redo() {
-  if (state.locked || !state.redo.length) return;
-  state.undo.push(state.pts.map((p) => [...p]));
-  app.setPolygon(state.redo.pop());
+  if (state.locked || state.busy || !state.redo.length) return;
+  state.undo.push(app.snapshot());
+  app.restore(state.redo.pop());
 }
 
 $('btnUndo').onclick = undo;
 $('btnRedo').onclick = redo;
-$('btnClear').onclick = () => { app.pushUndo(); app.setPolygon([]); };
+$('btnClear').onclick = () => {
+  app.pushUndo();
+  if (state.mode === 'freeform') { app.setFreeform(FREEFORM_PRESETS.disk()); plane.fitTo(ffEditor.fine()[0].pts, 0.45); }
+  else if (state.mode === 'formula') app.setFormula('1');
+  else app.setPolygon([]);
+};
 $('snap').onchange = (e) => { state.snap = e.target.checked; plane.dirty = true; };
 $('preset').onchange = (e) => {
   const p = PRESETS[e.target.value];
@@ -197,7 +392,7 @@ $('nLambda').addEventListener('input', updateNWarning);
 $('nLambda').addEventListener('change', updateNWarning);
 
 $('btnContinue').onclick = async () => {
-  if (state.pts.length < 3 || !isSimple(state.pts)) return;
+  if (domainError()) return;
   const nModes = Math.max(1, Math.min(400, parseInt($('nModes').value, 10) || 40));
   $('nModes').value = nModes;
   state.busy = true; refreshButtons();
@@ -218,9 +413,10 @@ $('btnContinue').onclick = async () => {
     $('busyNote').textContent = eng.kind === 'pyodide' ? 'Running solver.py in your browser.' : '';
     await new Promise((r) => setTimeout(r, 30));   // let the overlay paint
     const target = parseInt($('meshRes').value, 10);
-    const res = await eng.solve({ vertices: state.pts, n_modes: nModes, target_nodes: target });
+    const req = domainRequest();
+    const res = await eng.solve({ ...req, n_modes: nModes, target_nodes: target });
     res.engineLabel = eng.label;
-    state.solveParams = { vertices: state.pts.map((p) => [...p]), target };
+    state.solveParams = { req, target };
     showSolution(buildSolution(res));
   } catch (err) {
     app.toast(`Could not compute the modes: ${err.message}`, true);
@@ -242,6 +438,7 @@ $('btnEdit').onclick = () => {
   if (scene3d) scene3d.setSolution(null);
   $('modes').classList.add('hidden');
   $('player').classList.add('hidden');
+  updateStage();
   refreshButtons();
   plane.dirty = true;
 };
@@ -249,6 +446,10 @@ $('btnEdit').onclick = () => {
 function showSolution(sol) {
   state.sol = sol;
   state.locked = true;
+  if (state.mode === 'formula') {          // the plane takes over from the graph
+    updateStage();
+    if (!state.views.formulaFitted) { plane.fitTo(sol.polygon, 0.5); state.views.formulaFitted = true; }
+  }
   state.t = 0;
   setTMax(10 * 2 * Math.PI / Math.sqrt(sol.evals[0]));   // ten periods of mode 1
   const i = sol.info;
@@ -329,8 +530,10 @@ function drawThumb(cv, sol, j) {
   }
   ctx.strokeStyle = 'rgba(245,247,250,0.45)'; ctx.lineWidth = 0.7; ctx.stroke();
   ctx.beginPath();
-  sol.polygon.forEach((p, i) => { const q = toCss(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
-  ctx.closePath();
+  for (const L of sol.loops) {
+    L.forEach((p, i) => { const q = toCss(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+    ctx.closePath();
+  }
   ctx.strokeStyle = C.white; ctx.lineWidth = 1.2; ctx.stroke();
 }
 
@@ -696,9 +899,11 @@ function showFitInfo(f) {
       (state.recon && state.recon.ambiguous
         ? `<br>the reconstruction it starts from is not determined by the data here (see the warning above), so the fit has no reliable start`
         : `<br>either the drum is not ${f.vertices_fixed ? `a ${f.n_vertices}-gon` : 'a polygon'}, or the reconstruction at this N is too coarse to start the fit (try more modes)`);
-  const vertexError = f.n_vertices === f.n_vertices_original
-    ? ofDiam(f.vertex_error / f.diameter)
-    : `– (the original has ${f.n_vertices_original} vertices)`;
+  const vertexError = f.n_vertices_original === null || f.n_vertices_original === undefined
+    ? '– (the original is not a polygon)'
+    : f.n_vertices === f.n_vertices_original
+      ? ofDiam(f.vertex_error / f.diameter)
+      : `– (the original has ${f.n_vertices_original} vertices)`;
   $('fitInfo').innerHTML =
     `<div class="section-title results-title">Results</div>` +
     `<div class="legend"><span class="swatch fit"></span>best-fit polygon, superposed on the original ` +
@@ -793,7 +998,7 @@ $('btnRecon').onclick = async () => {
     const eng = await enginePromise;
     await new Promise((r) => setTimeout(r, 30));
     const res = await eng.reconstruct({
-      solution_id: state.sol.solutionId, vertices: state.solveParams.vertices,
+      solution_id: state.sol.solutionId, ...state.solveParams.req,
       target_nodes: state.solveParams.target, n_lambda: N, coupling: lambdaValue(),
     });
     clearFit();
@@ -892,19 +1097,18 @@ async function setView3d(on) {
     try { s = await getScene3D(); }
     catch (err) { app.toast(`3D view unavailable (WebGL failed to start): ${err.message}`, true); return; }
     if (scene3dPolyVersion !== state.polyVersion) {
-      s.setPolygon(state.pts);
+      s.setDomain(displayDomain());
       s.fitCamera();
       scene3dPolyVersion = state.polyVersion;
     }
   }
   state.view3d = on;
   $('three').classList.toggle('hidden', !on);
-  $('plane').classList.toggle('hidden', on);
+  updateStage();
   $('btn2d').classList.toggle('active', !on);
   $('btn3d').classList.toggle('active', on);
   for (const el of document.querySelectorAll('.only2d')) el.classList.toggle('hidden', on);
   for (const el of document.querySelectorAll('.only3d')) el.classList.toggle('hidden', !on);
-  if (!on) plane.resize();
   refreshDisplays();
 }
 $('btn2d').onclick = () => setView3d(false);
@@ -964,12 +1168,15 @@ window.addEventListener('keydown', (e) => {
   else if (state.modeData && e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.hover && plane.hover.type === 'vertex') {
     e.preventDefault(); app.deleteVertex(plane.hover.index); plane.hover = null;
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.editor && plane.hover && plane.hover.type === 'handle') {
+    e.preventDefault(); plane.editor.deleteHandle(plane.hover); plane.hover = null;
   }
 });
 
 window.addEventListener('resize', () => {
   if (!helpWin.classList.contains('hidden')) clampHelp();
   plane.resize();
+  if (!$('graph').classList.contains('hidden')) layoutGraph();
   if (scene3d) scene3d.resize(window.innerWidth, window.innerHeight);
 });
 
@@ -990,14 +1197,20 @@ function frame(now) {
     refreshDisplays();
   }
   if (state.reconAnim) stepAlignAnimation(now);
+  if (plane.drag && plane.editor && plane.editor.tick(plane.drag, now)) plane.dirty = true;   // a hole growing
   if (state.view3d) { if (scene3d) scene3d.render(); }
+  else if (!$('graph').classList.contains('hidden')) { if (fxGraph.dirty) fxGraph.draw(); }
   else if (plane.dirty) plane.draw();
   requestAnimationFrame(frame);
 }
 
+state.undo = state.hist.polygon.undo;
+state.redo = state.hist.polygon.redo;
+compileFx();
+updateBrushLabel(fxGraph.width);
 onPolygonChanged();
 updateTime();
 requestAnimationFrame(frame);
 
 // for debugging and automated tests
-window.kac = { app, state, plane, selectMode, setView3d, get scene3d() { return scene3d; }, get engine() { return engine; } };
+window.kac = { app, state, plane, ffEditor, fxGraph, setMode, selectMode, setView3d, get scene3d() { return scene3d; }, get engine() { return engine; } };

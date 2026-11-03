@@ -18,10 +18,11 @@
 <body>
   <div id="stage">
     <canvas id="plane"></canvas>
+    <canvas id="graph" class="hidden"></canvas>
     <div id="three" class="hidden"></div>
   </div>
 
-  <!-- left: polygon and solver controls -->
+  <!-- left: the drum and the solver controls -->
   <aside id="panel" class="card">
     <header class="panel-head">
       <div class="title">Kac's Drum</div>
@@ -34,16 +35,54 @@
     </div>
 
     <section>
-      <div class="section-title">Set Polygon</div>
+      <div class="section-title">Set drum</div>
+      <div id="modeSeg" class="seg seg-mode" role="tablist" aria-label="How the drum is set">
+        <button class="seg-btn active" data-mode="polygon" role="tab" title="Click to place the vertices of a polygon">Polygon</button>
+        <button class="seg-btn" data-mode="freeform" role="tab" title="Deform a disk with the mouse: smooth curves, corners and holes">Freeform</button>
+        <button class="seg-btn" data-mode="formula" role="tab" title="Type the radius r = f(x) as a function of the angle x">Formula</button>
+      </div>
+      <div class="fx-box hidden" data-for-mode="formula">
+        <label for="fxInput" class="fx-label">radius at angle x: &nbsp;f(x) =</label>
+        <textarea id="fxInput" rows="1" spellcheck="false" autocomplete="off"
+                  title="For example 1 + 0.3cos(5x), {x < pi: 1, 0.6}, 1 + 0.4bump(x, pi/2, 0.3). Enter computes the modes.">1</textarea>
+        <div id="fxError" class="small fx-error hidden"></div>
+        <div id="fxBrush" class="small muted fx-brush"></div>
+      </div>
       <div class="row">
         <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
         <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
         <button id="btnClear">Clear</button>
       </div>
-      <div class="row">
+      <div class="row" data-for-mode="polygon freeform">
         <label class="check"><input type="checkbox" id="snap"> Snap to grid</label>
       </div>
-      <div class="row">
+      <div class="row hidden" data-for-mode="freeform">
+        <select id="ffPreset" title="Load a preset drum">
+          <option value="">Presets…</option>
+          <option value="disk">Unit disk</option>
+          <option value="ellipse">Oval (2 × 1)</option>
+          <option value="stadium">Stadium</option>
+          <option value="halfdisk">Half disk</option>
+          <option value="annulus">Annulus</option>
+          <option value="holes">Disk with two holes</option>
+          <option value="polygon">The polygon from Polygon mode</option>
+        </select>
+      </div>
+      <div class="row hidden" data-for-mode="formula">
+        <select id="fxPreset" title="Load a preset formula">
+          <option value="">Presets…</option>
+          <option value="disk">Unit disk: 1</option>
+          <option value="ellipse">Ellipse (2 × 1)</option>
+          <option value="flower">Flower: 1 + 0.3cos(5x)</option>
+          <option value="limacon">Limaçon: 1 + 0.6cos(x)</option>
+          <option value="hexagon">Regular hexagon (mod)</option>
+          <option value="square">Square (max, |…|)</option>
+          <option value="halves">Two radii (piecewise)</option>
+          <option value="petals">Five petals (|…|)</option>
+          <option value="bumped">A bump and a spike</option>
+        </select>
+      </div>
+      <div class="row" data-for-mode="polygon">
         <select id="preset" title="Load a preset polygon">
           <option value="">Presets…</option>
           <option value="square">Unit square</option>
@@ -55,6 +94,7 @@
         </select>
       </div>
       <div id="polyInfo" class="muted small">No vertices yet.</div>
+      <div class="small muted mode-hint hidden" data-for-mode="freeform">Drag the boundary to bend it, click it to add a corner; double-click and hold inside to grow a hole.</div>
     </section>
 
     <section>
@@ -85,17 +125,36 @@
       <button id="helpClose" class="icon-x" title="Close (Esc)">×</button>
     </div>
     <div class="win-body">
+      <div class="help-sub">Polygon</div>
       <ul>
         <li><b>Click</b> to add a vertex; the polygon closes itself.</li>
         <li><b>Click an edge</b> to insert a vertex on it.</li>
         <li><b>Drag</b> a vertex or an edge to move it. Moves that would make the boundary cross itself are refused.</li>
         <li><b>Right-click</b> a vertex to delete it.</li>
+      </ul>
+      <div class="help-sub">Freeform</div>
+      <ul>
+        <li>The drum starts as the unit disk. Its boundary is a smooth curve through the handles (rings); four handles on a circle give exactly that circle.</li>
+        <li><b>Drag the boundary</b> anywhere to bend it: a new handle appears there and follows the mouse. <b>Drag a handle</b> to move it.</li>
+        <li><b>Click the boundary</b> to add a corner (diamond), where the curve may turn sharply. <b>Click a handle</b> to switch it between smooth and corner. Between two corners the boundary is straight.</li>
+        <li><b>Double-click and hold</b> inside the drum: a hole grows until you let go (or move the mouse to set its size). Holes are edited like the boundary.</li>
+        <li><b>Right-click</b> a handle to delete it, or a hole's boundary to delete the hole. <b>Shift-drag</b> moves a hole (on the outer boundary: the whole drum).</li>
+      </ul>
+      <div class="help-sub">Formula</div>
+      <ul>
+        <li>Type the radius <i>r = f(x)</i> at each angle <i>x</i> in [0, 2π]; f must be positive with f(0) = f(2π). The graph shows f, and the box on the right shows the drum.</li>
+        <li>Allowed: + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, sin, cos, tan, exp, ln, sqrt, abs, min, max, mod, floor, …, and piecewise definitions as in Desmos: <span class="mono">{x &lt; pi: 1, 0.6}</span>.</li>
+        <li><b>Drag the graph</b> to change it: a term <span class="mono">a·bump(x, c, w)</span> is added at the point you drag (with <b>Shift</b>, a sharp <span class="mono">spike</span>) and the formula updates with it. <b>Scroll</b> to change the width w. Dragging the same place again adjusts the same term.</li>
+        <li>Kinks and jumps of f become corners of the drum (marked on the graph); a jump makes the boundary run along the ray.</li>
+      </ul>
+      <div class="help-sub">Everywhere</div>
+      <ul>
         <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li>Switch on <b>φ⁴ interaction</b> to evolve φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode, starting at amplitude A; the bars show how energy spreads to other modes.</li>
         <li><b>Reconstruct drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
-        <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result.</li>
+        <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result. For a curved drum it shows how well a polygon can mimic it.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
       </ul>
     </div>
@@ -201,6 +260,13 @@
       <div id="phi4Info" class="small muted"></div>
       <div class="bars-wrap"><canvas id="energyBars" width="300" height="44"></canvas><span class="small muted">energy per mode (√ scale)</span></div>
     </div>
+  </div>
+
+  <!-- formula mode: the drum r = f(theta) beside its graph -->
+  <div id="fxPreviewCard" class="card hidden">
+    <div class="title">The drum <span class="math">r = f(θ)</span></div>
+    <canvas id="fxPreview"></canvas>
+    <div class="small muted fx-preview-note">θ = x is the angle; the gold ray follows the cursor on the graph.</div>
   </div>
 
   <!-- the reconstruction in its own chart, as the data determine it -->

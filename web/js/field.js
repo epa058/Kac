@@ -63,7 +63,8 @@ export function buildSolution(res) {
     solutionId: res.solution_id,
     boundary: Uint8Array.from(res.boundary),
     evals: res.eigenvalues,
-    polygon: res.polygon,
+    polygon: res.polygon,                       // the outer boundary
+    loops: res.loops || [res.polygon],          // every boundary loop (holes too)
     info: {
       h: res.h, area: res.area, meshArea: res.mesh_area, perimeter: res.perimeter,
       timeMesh: res.time_mesh, timeTotal: res.time_total,

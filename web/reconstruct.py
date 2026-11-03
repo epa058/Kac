@@ -874,6 +874,13 @@ async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = No
 # ---------------------------------------------------------------------------
 
 def _closest_on_polygon(pts: np.ndarray, P: np.ndarray):
+    """The closest point of the closed polygon P to each point, and the distance."""
+    if len(P) > 200:                                   # a dense outline (a curved drum)
+        return _closest_on_outline(pts, P)
+    step = max(1, 2_000_000 // max(len(P), 1))        # rows per block (memory)
+    if len(pts) > step:
+        parts = [_closest_on_polygon(pts[i:i + step], P) for i in range(0, len(pts), step)]
+        return np.concatenate([q for q, _ in parts]), np.concatenate([d for _, d in parts])
     A = P[None, :, :]
     B = np.roll(P, -1, axis=0)[None, :, :]
     X = pts[:, None, :]
@@ -884,6 +891,45 @@ def _closest_on_polygon(pts: np.ndarray, P: np.ndarray):
     d2 = ((X - proj) ** 2).sum(2)
     j = d2.argmin(1)
     return proj[np.arange(len(pts)), j], np.sqrt(d2[np.arange(len(pts)), j])
+
+
+def _closest_on_outline(pts: np.ndarray, P: np.ndarray, k: int = 8):
+    """_closest_on_polygon for a polygon with many short edges: first only the edges at the
+    k vertices nearest to each point are tried (a k-d tree finds them); points for which
+    that does not prove the answer exact are done in full."""
+    from scipy.spatial import cKDTree
+    n = len(P)
+    k = min(k, n)
+    rk, near = cKDTree(P).query(pts, k=k)
+    near, rk = near.reshape(len(pts), k), rk.reshape(len(pts), k)[:, -1]
+    seg = np.concatenate([near, (near - 1) % n], axis=1)          # the edges at those vertices
+    A = P[seg]
+    AB = P[(seg + 1) % n] - A
+    X = pts[:, None, :]
+    L2 = np.maximum((AB ** 2).sum(2), 1e-300)
+    s = np.clip(((X - A) * AB).sum(2) / L2, 0.0, 1.0)
+    proj = A + s[..., None] * AB
+    d2 = ((X - proj) ** 2).sum(2)
+    j = d2.argmin(1)
+    i = np.arange(len(pts))
+    q, d2 = proj[i, j], d2[i, j]
+    # an edge not tried has both ends at least rk away, so it is at least
+    # sqrt(rk^2 - (longest edge / 2)^2) away
+    half = 0.5 * float(np.sqrt(np.max(np.sum((np.roll(P, -1, axis=0) - P) ** 2, axis=1))))
+    redo = np.flatnonzero(rk ** 2 - half ** 2 < d2 * (1 + 1e-12))
+    if len(redo):
+        step = max(1, 2_000_000 // n)
+        for a in range(0, len(redo), step):
+            b = redo[a:a + step]
+            X = pts[b][:, None, :]
+            A = P[None, :, :]
+            AB = np.roll(P, -1, axis=0)[None, :, :] - A
+            s = np.clip(((X - A) * AB).sum(2) / np.maximum((AB ** 2).sum(2), 1e-300), 0.0, 1.0)
+            pr = A + s[..., None] * AB
+            dd = ((X - pr) ** 2).sum(2)
+            jj = dd.argmin(1)
+            q[b], d2[b] = pr[np.arange(len(b)), jj], dd[np.arange(len(b)), jj]
+    return q, np.sqrt(d2)
 
 
 def _resample(P: np.ndarray, n: int):

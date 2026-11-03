@@ -1,14 +1,16 @@
 """
-Dirichlet eigenmodes of a planar polygon.
+Dirichlet eigenmodes of a planar drum: a polygon, or a domain bounded by closed curves
+(an outer boundary and holes).
 
 Pipeline
 --------
 1. ``validate_polygon``  checks that the vertex list is a simple polygon of
-   positive area and returns it counter-clockwise.
+   positive area and returns it counter-clockwise; ``parse_shape`` does the same for
+   curved drums with holes, given as closed polylines with a corner flag per point.
 2. ``mesh_polygon``      builds a triangular mesh: boundary nodes spaced ~h along
-   each edge, a hexagonal lattice of interior nodes, scipy Delaunay, removal of
-   triangles that are not inside the polygon, and a few rounds of Laplacian
-   smoothing with re-triangulation.
+   each edge (along curves: resampled at ~h, with a node at every corner), a
+   hexagonal lattice of interior nodes, scipy Delaunay, removal of triangles that
+   are not inside the drum, and a few rounds of Laplacian smoothing.
 3. ``assemble_p1``       assembles the P1 (piecewise linear) stiffness matrix K
    and mass matrix M.
 4. ``dirichlet_modes``   solves K u = omega M u on the interior nodes
@@ -125,6 +127,40 @@ def validate_polygon(vertices) -> np.ndarray:
     return P if A > 0 else P[::-1].copy()
 
 
+class Edges:
+    """The edges A[i] -> B[i] of several closed polygons (a drum with holes, or a curved
+    drum's boundary nodes). Accepted wherever a polygon is, by the tests below."""
+
+    def __init__(self, loops):
+        self.loops = [np.asarray(L, dtype=float) for L in loops]
+        self.A = np.vstack(self.loops)
+        self.B = np.vstack([np.roll(L, -1, axis=0) for L in self.loops])
+        # the edge that ends where edge i starts
+        self.prev = np.concatenate([np.roll(np.arange(len(L)), 1) + off for L, off in
+                                    zip(self.loops, np.cumsum([0] + [len(L) for L in self.loops[:-1]]))])
+        self._tree = None
+
+    def __len__(self):
+        return len(self.A)
+
+    def _with(self, A, B):
+        self.A, self.B, self.loops, self._tree = A, B, None, None
+        return self
+
+    def tree(self):
+        if self._tree is None:
+            from scipy.spatial import cKDTree
+            self._tree = cKDTree(self.A)
+        return self._tree
+
+
+def _ab(P):
+    """Edge start and end points of a polygon (n x 2) or of an Edges object."""
+    if isinstance(P, Edges):
+        return P.A, P.B
+    return P, np.roll(P, -1, axis=0)
+
+
 def _chunked(fn):
     """Apply fn to blocks of points so that temporaries stay ~ (block x edges) small."""
     def wrapper(pts, P, *args):
@@ -136,13 +172,43 @@ def _chunked(fn):
     return wrapper
 
 
-@_chunked
 def points_in_polygon(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
-    """Even-odd rule, vectorised over points."""
+    """Even-odd rule, vectorised over points (holes count as outside)."""
+    if isinstance(P, Edges) and len(P) > 64:
+        return _points_in_edges_banded(pts, P)
+    return _points_in_polygon_all(pts, P)
+
+
+def _points_in_edges_banded(pts: np.ndarray, E: Edges, bands: int = 64) -> np.ndarray:
+    """points_in_polygon for many edges: the plane is cut into horizontal bands, and each
+    point is tested only against the edges that reach its band (an edge further away
+    cannot cross the horizontal ray from the point). Same result as testing every edge."""
+    y1, y2 = E.A[:, 1], E.B[:, 1]
+    lo_e, hi_e = np.minimum(y1, y2), np.maximum(y1, y2)
+    y = pts[:, 1]
+    out = np.zeros(len(pts), dtype=bool)
+    lo, hi = float(lo_e.min()), float(hi_e.max())
+    if not hi > lo:
+        return out
+    cuts = np.linspace(lo, hi, bands + 1)
+    which = np.clip(np.searchsorted(cuts, y, side="right") - 1, 0, bands - 1)
+    inside_range = (y >= lo) & (y <= hi)
+    for b in range(bands):
+        ip = np.flatnonzero(inside_range & (which == b))
+        if not len(ip):
+            continue
+        ie = np.flatnonzero((lo_e <= cuts[b + 1]) & (hi_e >= cuts[b]))
+        if len(ie):
+            out[ip] = _points_in_polygon_all(pts[ip], Edges.__new__(Edges)._with(E.A[ie], E.B[ie]))
+    return out
+
+
+@_chunked
+def _points_in_polygon_all(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
+    E0, E1 = _ab(P)
     x, y = pts[:, 0][:, None], pts[:, 1][:, None]
-    x1, y1 = P[:, 0][None, :], P[:, 1][None, :]
-    Q = np.roll(P, -1, axis=0)
-    x2, y2 = Q[:, 0][None, :], Q[:, 1][None, :]
+    x1, y1 = E0[:, 0][None, :], E0[:, 1][None, :]
+    x2, y2 = E1[:, 0][None, :], E1[:, 1][None, :]
     cond = (y1 > y) != (y2 > y)
     with np.errstate(divide="ignore", invalid="ignore"):
         xint = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
@@ -150,11 +216,46 @@ def points_in_polygon(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
     return (np.count_nonzero(crossings, axis=1) % 2) == 1
 
 
-@_chunked
 def boundary_distance(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
-    """Euclidean distance from each point to the polygon boundary."""
-    A = P[None, :, :]
-    B = np.roll(P, -1, axis=0)[None, :, :]
+    """Euclidean distance from each point to the polygon boundary (all loops)."""
+    if isinstance(P, Edges) and len(P) > 64:
+        return _boundary_distance_tree(pts, P)
+    return _boundary_distance_all(pts, P)
+
+
+def _boundary_distance_tree(pts: np.ndarray, E: Edges, k: int = 8) -> np.ndarray:
+    """boundary_distance for many short edges: only the edges at the k vertices nearest
+    to each point are tried (a k-d tree finds them). An edge not tried has both ends at
+    least r_k away, so it is at least sqrt(r_k^2 - (longest edge / 2)^2) away; points for
+    which that does not prove the answer are done with every edge. Same result as
+    testing every edge."""
+    if not len(pts):
+        return np.zeros(0)
+    k = min(k, len(E))
+    rk, near = E.tree().query(pts, k=k)
+    near, rk = near.reshape(len(pts), k), rk.reshape(len(pts), k)[:, -1]
+    cand = np.concatenate([near, E.prev[near]], axis=1)
+    A = E.A[cand]
+    B = E.B[cand]
+    X = pts[:, None, :]
+    AB = B - A
+    L2 = np.sum(AB * AB, axis=2)
+    s = np.clip(np.sum((X - A) * AB, axis=2) / L2, 0.0, 1.0)
+    proj = A + s[..., None] * AB
+    d2 = np.min(np.sum((X - proj) ** 2, axis=2), axis=1)
+    half2 = 0.25 * float(np.max(np.sum((E.B - E.A) ** 2, axis=1)))
+    redo = np.flatnonzero(rk ** 2 - half2 < d2 * (1 + 1e-12))
+    d = np.sqrt(d2)
+    if len(redo):
+        d[redo] = _boundary_distance_all(pts[redo], E)
+    return d
+
+
+@_chunked
+def _boundary_distance_all(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
+    E0, E1 = _ab(P)
+    A = E0[None, :, :]
+    B = E1[None, :, :]
     X = pts[:, None, :]
     AB = B - A
     L2 = np.sum(AB * AB, axis=2)
@@ -166,6 +267,179 @@ def boundary_distance(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
 def signed_distance(pts: np.ndarray, P: np.ndarray) -> np.ndarray:
     d = boundary_distance(pts, P)
     return np.where(points_in_polygon(pts, P), -d, d)
+
+
+# ---------------------------------------------------------------------------
+# Drums with curved boundaries and holes
+# ---------------------------------------------------------------------------
+
+class Shape:
+    """A drum: an outer boundary loop and holes. Each loop is a closed polyline (n x 2) with
+    a flag per vertex, True for a corner (a mesh node is placed exactly there) and False for
+    a point of a curved part (curved parts are resampled at the mesh spacing along the
+    polyline). The outer loop is counter-clockwise, holes clockwise. A polygon is one loop
+    of corners, and is meshed exactly as before."""
+
+    def __init__(self, loops, corners):
+        self.loops = [np.asarray(L, dtype=float) for L in loops]
+        self.corners = [np.asarray(c, dtype=bool) for c in corners]
+        self.is_polygon = len(self.loops) == 1 and bool(self.corners[0].all())
+
+    @staticmethod
+    def polygon(P):
+        return Shape([P], [np.ones(len(P), dtype=bool)])
+
+    @property
+    def outer(self) -> np.ndarray:
+        return self.loops[0]
+
+    @property
+    def area(self) -> float:
+        return float(sum(signed_area(L) for L in self.loops))      # holes are clockwise
+
+    @property
+    def perimeter(self) -> float:
+        return float(sum(np.sum(np.hypot(*(np.roll(L, -1, axis=0) - L).T)) for L in self.loops))
+
+    def boundary_nodes(self, h: float):
+        """The mesh nodes on each loop, and the loops used for the inside tests: the loop
+        itself if it is a polygon (its nodes lie on its edges), otherwise the polygon
+        through its nodes (the boundary of the mesh)."""
+        nodes, tests = [], []
+        for L, c in zip(self.loops, self.corners):
+            if c.all():
+                q = _boundary_points(L, h)
+                nodes.append(q)
+                tests.append(L)
+            else:
+                q = _resample_loop(L, c, h)
+                nodes.append(q)
+                tests.append(q)
+        return nodes, tests
+
+
+def _resample_loop(L: np.ndarray, corners: np.ndarray, h: float) -> np.ndarray:
+    """Points along the closed polyline L at spacing about h: every corner is kept, and each
+    stretch between consecutive corners is cut into pieces of equal arc length."""
+    n = len(L)
+    idx = np.flatnonzero(corners)
+    single = len(idx) == 0
+    if single:
+        idx = np.array([0])
+    out = []
+    for j, a in enumerate(idx):
+        b = idx[(j + 1) % len(idx)]
+        stop = b if b > a else b + n
+        if single or len(idx) == 1:
+            stop = a + n
+        R = L[np.arange(a, stop + 1) % n]
+        if len(R) == 2:                      # a straight piece between two corners
+            Lseg = float(np.hypot(*(R[1] - R[0])))
+            m = max(1, int(math.ceil(Lseg / h - 1e-9)))
+            out.extend(R[0] + (R[1] - R[0]) * (k / m) for k in range(m))
+            continue
+        s = np.r_[0.0, np.cumsum(np.hypot(*np.diff(R, axis=0).T))]
+        m = max(3 if single else 1, int(math.ceil(s[-1] / h - 1e-9)))
+        t = s[-1] * np.arange(m) / m
+        out.extend(np.column_stack([np.interp(t, s, R[:, 0]), np.interp(t, s, R[:, 1])]))
+    return np.array(out)
+
+
+def _any_crossing(loops) -> bool:
+    """True if two non-adjacent edges of the closed polygons `loops` cross properly."""
+    E = Edges(loops)
+    A, B = E.A, E.B
+    lid = np.concatenate([np.full(len(L), k) for k, L in enumerate(E.loops)])
+    pos = np.concatenate([np.arange(len(L)) for L in E.loops])
+    nl = np.concatenate([np.full(len(L), len(L)) for L in E.loops])
+    scale = float(np.max(np.ptp(A, axis=0))) or 1.0
+    tol = 1e-12 * scale * scale
+
+    def orient(u, v, w):
+        return (v[..., 0] - u[..., 0]) * (w[..., 1] - u[..., 1]) - (v[..., 1] - u[..., 1]) * (w[..., 0] - u[..., 0])
+
+    m = len(A)
+    step = max(1, 4_000_000 // max(m, 1))
+    for i0 in range(0, m, step):
+        i = np.arange(i0, min(m, i0 + step))[:, None]
+        a, b = A[i[:, 0]][:, None, :], B[i[:, 0]][:, None, :]
+        c, d = A[None, :, :], B[None, :, :]
+        d1, d2 = orient(c, d, a), orient(c, d, b)
+        d3, d4 = orient(a, b, c), orient(a, b, d)
+        proper = (((d1 > tol) & (d2 < -tol)) | ((d1 < -tol) & (d2 > tol))) & \
+                 (((d3 > tol) & (d4 < -tol)) | ((d3 < -tol) & (d4 > tol)))
+        j = np.arange(m)[None, :]
+        same = lid[i] == lid[j]
+        gap = np.abs(pos[i] - pos[j])
+        adjacent = same & ((gap <= 1) | (gap == nl[i] - 1))
+        if np.any(proper & ~adjacent & (j > i)):
+            return True
+    return False
+
+
+def parse_shape(spec) -> Shape:
+    """A drum from a request: a list of [x, y] vertices (a polygon), or
+    {"loops": [[[x, y], ...], ...], "corners": [[0/1, ...], ...]} with the outer boundary
+    first and then the holes; without "corners" every vertex is a corner."""
+    if not isinstance(spec, dict):
+        return Shape.polygon(validate_polygon(spec))
+    loops_in = spec.get("loops") or []
+    corners_in = spec.get("corners") or [None] * len(loops_in)
+    if not loops_in:
+        raise PolygonError("the drum has no boundary")
+    loops, corners = [], []
+    for L, c in zip(loops_in, corners_in):
+        L = np.asarray(L, dtype=float)
+        if L.ndim != 2 or L.shape[1] != 2:
+            raise PolygonError("each boundary loop must be a list of [x, y] pairs")
+        if not np.all(np.isfinite(L)):
+            raise PolygonError("boundary coordinates must be finite")
+        c = np.ones(len(L), dtype=bool) if c is None else np.asarray(c, dtype=bool)
+        if len(c) != len(L):
+            raise PolygonError("one corner flag is needed per boundary point")
+        keep = np.r_[np.hypot(*(np.roll(L, -1, axis=0) - L).T) > 1e-12 * (float(np.max(np.ptp(L, axis=0))) or 1.0)]
+        L, c = L[keep], c[keep]                  # repeated points (also a repeated first point)
+        if len(L) < 3:
+            raise PolygonError("a boundary loop needs at least 3 points")
+        loops.append(L)
+        corners.append(c)
+    if len(loops) == 1 and corners[0].all():     # a polygon: exactly the old path
+        return Shape.polygon(validate_polygon(loops[0]))
+    for k in range(len(loops)):                  # outer counter-clockwise, holes clockwise
+        if (signed_area(loops[k]) > 0) != (k == 0):
+            loops[k], corners[k] = loops[k][::-1].copy(), corners[k][::-1].copy()
+    shape = Shape(loops, corners)
+    # check a resampling at about 500 points per loop (what the mesh resolves)
+    coarse = [_resample_loop(L, c, max(Shape([L], [c]).perimeter / 500, 1e-12)) for L, c in zip(loops, corners)]
+    if _any_crossing(coarse):
+        raise PolygonError("the boundary crosses itself (or a hole crosses the boundary)")
+    for k in range(1, len(loops)):
+        if not points_in_polygon(loops[k][:1], loops[0])[0]:
+            raise PolygonError("every hole must lie inside the drum")
+        for j in range(1, len(loops)):
+            if j != k and points_in_polygon(loops[k][:1], loops[j])[0]:
+                raise PolygonError("holes must not lie inside one another")
+    scale = float(np.max(np.ptp(loops[0], axis=0)))
+    if shape.area <= 1e-10 * scale * scale:
+        raise PolygonError("the drum has zero area")
+    return shape
+
+
+def _shape_key(spec):
+    """A hashable key for caching solutions of the same drum."""
+    import json
+    if isinstance(spec, dict):
+        return json.dumps({"loops": spec.get("loops"), "corners": spec.get("corners")}, sort_keys=True)
+    return tuple(map(tuple, np.asarray(spec, float)))
+
+
+def _diameter(P: np.ndarray) -> float:
+    """Largest distance between two points of P (through the convex hull for many points)."""
+    P = np.asarray(P, dtype=float)
+    if len(P) > 200:
+        from scipy.spatial import ConvexHull
+        P = P[ConvexHull(P).vertices]
+    return float(np.max(np.hypot(*(P[:, None, :] - P[None, :, :]).transpose(2, 0, 1))))
 
 
 # ---------------------------------------------------------------------------
@@ -194,10 +468,11 @@ def _crossing_bars(p: np.ndarray, bars: np.ndarray, P: np.ndarray, tol: float) -
 
 @_chunked
 def _crossing_ends(ends: np.ndarray, P: np.ndarray, tol: float) -> np.ndarray:
+    E0, E1 = _ab(P)
     a = ends[:, None, 0:2]
     b = ends[:, None, 2:4]
-    c = P[None, :, :]
-    d = np.roll(P, -1, axis=0)[None, :, :]
+    c = E0[None, :, :]
+    d = E1[None, :, :]
 
     def orient(u, v, w):
         return (v[..., 0] - u[..., 0]) * (w[..., 1] - u[..., 1]) - \
@@ -276,17 +551,21 @@ def _hex_lattice(P: np.ndarray, h: float) -> np.ndarray:
     return np.vstack(rows)
 
 
-def mesh_polygon(P: np.ndarray, target_nodes: int = 4000, smooth_iters: int = 6):
-    """Triangulate the CCW simple polygon P.
+def mesh_polygon(P, target_nodes: int = 4000, smooth_iters: int = 6):
+    """Triangulate the CCW simple polygon P, or a Shape (curved loops, holes).
 
     Returns (nodes, triangles, boundary_mask, h).
     """
-    A = signed_area(P)
+    shape = P if isinstance(P, Shape) else Shape.polygon(P)
+    A = shape.area
     h = math.sqrt(2.0 * A / (math.sqrt(3.0) * max(int(target_nodes), 50)))
 
     for _attempt in range(6):
-        bpts = _boundary_points(P, h)
-        lat = _hex_lattice(P, h)
+        nodes, tests = shape.boundary_nodes(h)
+        bpts = np.vstack(nodes)
+        # the region to mesh: the polygon itself, or the polygons through the boundary nodes
+        P = tests[0] if len(tests) == 1 and shape.is_polygon else Edges(tests)
+        lat = _hex_lattice(shape.outer, h)
         sd = signed_distance(lat, P)
         ipts = lat[sd < -0.55 * h]
         if len(ipts) >= 30:
@@ -451,18 +730,20 @@ def _lowest_eigenpairs(Kf, Mf, k: int):
 
 def dirichlet_modes(vertices, n_modes: int = 40, target_nodes: int = 4000,
                     method: str = "auto") -> dict:
-    """Mesh the polygon and compute its lowest Dirichlet eigenpairs.
+    """Mesh the drum (a vertex list, a parse_shape spec or a Shape) and compute its
+    lowest Dirichlet eigenpairs.
 
     Returns a dict with the mesh, the eigenvalues omega_n (-Delta u_n = omega_n u_n)
     and the eigenfunctions sampled at the mesh nodes (zero on the boundary),
     normalised so that int u_m u_n dx = delta_mn.
     """
     t0 = time.perf_counter()
-    P = validate_polygon(vertices)
+    shape = vertices if isinstance(vertices, Shape) else parse_shape(vertices)
+    P = shape.outer
     n_modes = int(max(1, min(int(n_modes), 400)))
     target_nodes = int(max(200, min(int(target_nodes), 60000)))
 
-    p, tri, bnd, h = mesh_polygon(P, target_nodes)
+    p, tri, bnd, h = mesh_polygon(shape if not shape.is_polygon else P, target_nodes)
     t_mesh = time.perf_counter() - t0
 
     K, M, area = assemble_p1(p, tri)
@@ -493,18 +774,25 @@ def dirichlet_modes(vertices, n_modes: int = 40, target_nodes: int = 4000,
         U[j, free] = v
     t_total = time.perf_counter() - t0
 
-    perim = float(np.sum(np.hypot(*(np.roll(P, -1, axis=0) - P).T)))
+    if shape.is_polygon:
+        outline = P
+    else:                                 # the outer boundary at about 512 points, corners kept
+        c0 = shape.corners[0]
+        outline = _resample_loop(P, c0, Shape([P], [c0]).perimeter / 512)
     return {
-        "polygon": P,
+        "polygon": P,                     # the outer boundary (the polygon itself for polygons)
+        "outline": outline,               # the outer boundary for comparisons (align_to)
+        "loops": shape.loops,             # every boundary loop, outer first (oriented)
+        "is_polygon": shape.is_polygon,
         "nodes": p,
         "triangles": tri,
         "boundary": bnd,
         "eigenvalues": w,
         "modes": U,
         "h": h,
-        "area": float(abs(signed_area(P))),
+        "area": float(abs(shape.area)),
         "mesh_area": float(area.sum()),
-        "perimeter": perim,
+        "perimeter": shape.perimeter,
         "time_mesh": t_mesh,
         "time_total": t_total,
         "eigensolver": method,
@@ -604,21 +892,23 @@ def _remember(key, r) -> int:
 
 
 def solve_payload(payload: dict) -> dict:
-    """Solve a request {vertices, n_modes, target_nodes} and return a JSON-able dict.
+    """Solve a request {domain (or vertices), n_modes, target_nodes} and return a JSON-able
+    dict (see parse_shape for the drum).
 
     Mesh nodes, triangles, quadrature weights and modes are little-endian binary
     arrays in base64.
     """
-    vertices = payload.get("vertices", [])
+    spec = payload.get("domain") or payload.get("vertices", [])
     target = int(payload.get("target_nodes", 4000))
-    r = dirichlet_modes(vertices, n_modes=payload.get("n_modes", 40), target_nodes=target)
+    r = dirichlet_modes(spec, n_modes=payload.get("n_modes", 40), target_nodes=target)
     r["weights"] = nodal_weights(r["nodes"], r["triangles"])
-    sid = _remember((tuple(map(tuple, np.asarray(vertices, float))), target), r)
+    sid = _remember((_shape_key(spec), target), r)
     k, n = r["modes"].shape
     return {
         "solution_id": sid,
         "weights": _b64(r["weights"], "<f4"),        # nodal quadrature weights w_x
         "polygon": r["polygon"].tolist(),
+        "loops": [L.tolist() for L in r["loops"]],
         "n_nodes": int(n),
         "n_triangles": int(len(r["triangles"])),
         "n_modes": int(k),
@@ -640,7 +930,7 @@ def solve_payload(payload: dict) -> dict:
 def reconstruct_payload(payload: dict) -> dict:
     """Compute the vertex tensor of a solved drum and reconstruct the drum from it.
 
-    Request: {solution_id, vertices, target_nodes, n_lambda, coupling}. The
+    Request: {solution_id, domain (or vertices), target_nodes, n_lambda, coupling}. The
     reconstruction (reconstruct.py) receives only the eigenvalues and Lambda.
     The comparison with the original polygon (align_to) is done afterwards and
     is reported separately.
@@ -656,19 +946,19 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     import reconstruct as rc
     ops = ops or rc.LocalOps()
     t0 = time.perf_counter()
-    vertices = payload.get("vertices", [])
+    spec = payload.get("domain") or payload.get("vertices", [])
     target = int(payload.get("target_nodes", 4000))
     n_lam = int(max(10, min(int(payload.get("n_lambda", 60)), 200)))
     coupling = float(payload.get("coupling", 1.0))
     if not coupling > 0:
         raise PolygonError("the coupling lambda must be positive")
-    key = (tuple(map(tuple, np.asarray(vertices, float))), target)
+    key = (_shape_key(spec), target)
     entry = _CACHE.get(payload.get("solution_id"))
     r = entry[1] if entry and entry[0] == key else None
     # about 60 nodes per mode keeps ~14 nodes per wavelength at omega_N
     target_lam = max(target, 60 * n_lam)
     if r is None or r["modes"].shape[0] < n_lam or target_lam > target:
-        r = dirichlet_modes(vertices, n_modes=n_lam, target_nodes=target_lam)
+        r = dirichlet_modes(spec, n_modes=n_lam, target_nodes=target_lam)
         r["weights"] = nodal_weights(r["nodes"], r["triangles"])
     n_lam = min(n_lam, r["modes"].shape[0])
     omega = r["eigenvalues"][:n_lam]
@@ -684,8 +974,8 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     Lnn = Lam[np.ix_(dpos, dpos)].copy()             # Lambda_nnmm, kept for the polygon fit
     out = await rc.reconstruct_async(omega, Lam, overwrite=True, ops=ops)  # data only: (omega, Lambda)
     del Lam
-    al = rc.align_to(r["polygon"], out["boundary"], out["points"])
-    diam = float(np.max(np.hypot(*(r["polygon"][:, None, :] - r["polygon"][None, :, :]).transpose(2, 0, 1))))
+    al = rc.align_to(r["outline"], out["boundary"], out["points"])
+    diam = _diameter(r["outline"])
     Rm, c, tr = al["rotation"], al["center"], al["translation"]
     place = lambda Z: ((np.asarray(Z) - c) @ Rm.T + tr).tolist()
     # what the polygon fit may use: the data (omega, Lambda_nnmm, coupling estimate) and the
@@ -694,7 +984,7 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     _NEXT_ID[0] += 1
     _RECON[rid] = {"omega": omega.copy(), "Lnn": Lnn, "coupling": out["coupling"],
                    "curve": out["boundary"], "target_nodes": int(target_lam),
-                   "original": r["polygon"]}
+                   "original": r["outline"], "original_is_polygon": bool(r["is_polygon"])}
     for old in sorted(_RECON)[:-3]:
         del _RECON[old]
     return {
@@ -757,8 +1047,9 @@ def fitpoly_payload(payload: dict) -> dict:
     al = rc.align_to(orig, P, dense=2000)
     Rm, c, tr = al["rotation"], al["center"], al["translation"]
     Pa = (P - c) @ Rm.T + tr
-    diam = float(np.max(np.hypot(*(orig[:, None, :] - orig[None, :, :]).transpose(2, 0, 1))))
-    vdist = np.min(np.hypot(*(Pa[:, None, :] - orig[None, :, :]).transpose(2, 0, 1)), axis=1)
+    diam = _diameter(orig)
+    is_poly = entry.get("original_is_polygon", True)
+    vdist = np.min(np.hypot(*(Pa[:, None, :] - orig[None, :, :]).transpose(2, 0, 1)), axis=1) if is_poly else None
     return {
         "polygon": P.tolist(),                          # in the reconstructed chart
         "aligned_polygon": Pa.tolist(),                 # after the best rigid motion onto the original
@@ -766,7 +1057,7 @@ def fitpoly_payload(payload: dict) -> dict:
         "reflected": al["reflected"],
         "n_vertices": f["n_vertices"],
         "vertices_fixed": nv is not None,
-        "n_vertices_original": int(len(orig)),
+        "n_vertices_original": int(len(orig)) if is_poly else None,   # None: not a polygon
         "angles": f["angles"].tolist(),
         "rms_mismatch": f["rms_mismatch"],
         "max_mismatch": f["max_mismatch"],
@@ -781,7 +1072,7 @@ def fitpoly_payload(payload: dict) -> dict:
         "n_vertex_entries": f["n_vertex_entries"],
         "hausdorff": al["hausdorff"],
         "mean_distance": al["mean_distance"],
-        "vertex_error": float(vdist.max()),             # fitted vertex to nearest original vertex
+        "vertex_error": float(vdist.max()) if is_poly else None,   # fitted vertex to nearest original vertex
         "diameter": diam,
         "time": f["time"],
     }

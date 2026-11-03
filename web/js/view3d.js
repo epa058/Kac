@@ -1,5 +1,5 @@
-// 3D view: the plane z = 0 with grid, the polygon on it, and an eigenfunction
-// drawn as the surface z = H * amp * u(x, y) / max|u|.
+// 3D view: the plane z = 0 with grid, the drum on it (a polygon, or curved loops with
+// holes), and an eigenfunction drawn as the surface z = H * amp * u(x, y) / max|u|.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -49,27 +49,31 @@ function textSprite(text, worldHeight, color = C.muted) {
   return sp;
 }
 
-// Even-odd test: is (x, y) inside the polygon pts?
-function insidePolygon(pts, x, y) {
+// Even-odd test: is (x, y) inside the drum (closed loops: the outer boundary and holes)?
+function insideLoops(loops, x, y) {
   let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i], [xj, yj] = pts[j];
-    if ((yi > y) !== (yj > y) && x < xi + (y - yi) * (xj - xi) / (yj - yi)) inside = !inside;
+  for (const pts of loops) {
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < xi + (y - yi) * (xj - xi) / (yj - yi)) inside = !inside;
+    }
   }
   return inside;
 }
 
 // Split the grid line {coordinate `across` = c}, running from lo to hi along the other
-// coordinate, into the parts outside and inside the polygon. Returns [outside, inside]
+// coordinate, into the parts outside and inside the drum. Returns [outside, inside]
 // as lists of [s0, s1] intervals.
-function splitByPolygon(pts, across, c, lo, hi) {
-  if (pts.length < 3) return [[[lo, hi]], []];
+function splitByLoops(loops, across, c, lo, hi) {
+  if (!loops.length) return [[[lo, hi]], []];
   const along = 1 - across, cuts = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], b = pts[(i + 1) % pts.length];
-    if ((a[across] > c) === (b[across] > c)) continue;
-    const t = (c - a[across]) / (b[across] - a[across]);
-    cuts.push(a[along] + t * (b[along] - a[along]));
+  for (const pts of loops) {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if ((a[across] > c) === (b[across] > c)) continue;
+      const t = (c - a[across]) / (b[across] - a[across]);
+      cuts.push(a[along] + t * (b[along] - a[along]));
+    }
   }
   cuts.sort((p, q) => p - q);
   const inside = [];
@@ -139,14 +143,23 @@ export class Scene3D {
   }
 
   // ------------------------------------------------------------------ static
+  // A polygon being drawn: closed once it has 3 vertices, an open path before that.
   setPolygon(pts) {
+    this.setDomain({ loops: pts.length >= 3 ? [pts] : [], open: pts.length === 2 ? pts : null, dots: pts });
+  }
+
+  // domain = {loops: closed polylines (outer boundary first, then holes), open: an open
+  // path or null, dots: points to mark (polygon vertices, freeform handles)}
+  setDomain(domain) {
+    const loops = domain.loops || [], dots = domain.dots || [];
     disposeGroup(this.gridGroup);
     disposeGroup(this.polyGroup);
     this.fill = null;
     let xmin = -5, xmax = 5, ymin = -5, ymax = 5;
-    if (pts.length) {
-      xmin = Math.min(...pts.map((p) => p[0])); xmax = Math.max(...pts.map((p) => p[0]));
-      ymin = Math.min(...pts.map((p) => p[1])); ymax = Math.max(...pts.map((p) => p[1]));
+    const all = loops.length ? loops[0] : domain.open || dots;
+    if (all.length) {
+      xmin = Infinity; xmax = -Infinity; ymin = Infinity; ymax = -Infinity;
+      for (const p of all) { xmin = Math.min(xmin, p[0]); xmax = Math.max(xmax, p[0]); ymin = Math.min(ymin, p[1]); ymax = Math.max(ymax, p[1]); }
     }
     this.bounds = { xmin, xmax, ymin, ymax };
     const D = Math.max(xmax - xmin, ymax - ymin, 1e-9);
@@ -167,7 +180,7 @@ export class Scene3D {
     // inside it (faint, so that the membrane is not covered by the grid).
     const out = { minor: [], major: [], axis: [] }, inn = { minor: [], major: [], axis: [] };
     const addLine = (kind, across, c, lo, hi) => {
-      const [o, i] = splitByPolygon(pts, across, c, lo, hi);
+      const [o, i] = splitByLoops(loops, across, c, lo, hi);
       const put = (arr, [s0, s1]) => {
         if (across === 0) arr.push(c, s0, zg, c, s1, zg);      // x = c, along y
         else arr.push(s0, c, zg, s1, c, zg);                    // y = c, along x
@@ -203,7 +216,7 @@ export class Scene3D {
     const label = (text, x, y) => {
       const sp = textSprite(text, lh);
       sp.position.set(x, y, 0);
-      if (pts.length >= 3 && insidePolygon(pts, x, y)) sp.material.opacity = INSIDE_LABEL_OPACITY;
+      if (loops.length && insideLoops(loops, x, y)) sp.material.opacity = INSIDE_LABEL_OPACITY;
       this.gridGroup.add(sp);
     };
     // along the axes if they cross the square, otherwise along its lower and left edges
@@ -217,18 +230,23 @@ export class Scene3D {
     const sx = textSprite('x', lh * 1.3, C.text); sx.position.set(gx1 + lh, yRow, 0); this.gridGroup.add(sx);
     const sy = textSprite('y', lh * 1.3, C.text); sy.position.set(xCol, gy1 + lh, 0); this.gridGroup.add(sy);
 
-    // polygon: light fill on the plane and outline
-    if (pts.length >= 2) {
-      const ol = [];
-      const n = pts.length;
-      const closed = n >= 3;
-      for (let i = 0; i < (closed ? n : n - 1); i++) {
-        const a = pts[i], b = pts[(i + 1) % n];
+    // the drum: light fill on the plane and outline
+    const ol = [];
+    for (const L of loops) {
+      for (let i = 0; i < L.length; i++) {
+        const a = L[i], b = L[(i + 1) % L.length];
         ol.push(a[0], a[1], 2e-4 * D, b[0], b[1], 2e-4 * D);
       }
-      this.polyGroup.add(seg(ol, hexNum(C.white)));
-      if (closed) {
-        const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
+    }
+    if (domain.open) {
+      const [a, b] = domain.open;
+      ol.push(a[0], a[1], 2e-4 * D, b[0], b[1], 2e-4 * D);
+    }
+    if (ol.length) this.polyGroup.add(seg(ol, hexNum(C.white)));
+    {
+      if (loops.length) {
+        const shape = new THREE.Shape(loops[0].map((p) => new THREE.Vector2(p[0], p[1])));
+        for (const H of loops.slice(1)) shape.holes.push(new THREE.Path(H.map((p) => new THREE.Vector2(p[0], p[1]))));
         const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape),
           new THREE.MeshBasicMaterial({ color: hexNum(C.aqua), transparent: true,
                                         opacity: this.mode ? FILL_OPACITY.mode : FILL_OPACITY.edit,
@@ -237,10 +255,10 @@ export class Scene3D {
         this.polyGroup.add(fill);
       }
     }
-    if (pts.length) {
-      const dots = new THREE.BufferGeometry();
-      dots.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap((p) => [p[0], p[1], 3e-4 * D]), 3));
-      this.polyGroup.add(new THREE.Points(dots, new THREE.PointsMaterial({ color: hexNum(C.aqua), size: 6, sizeAttenuation: false })));
+    if (dots.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(dots.flatMap((p) => [p[0], p[1], 3e-4 * D]), 3));
+      this.polyGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ color: hexNum(C.aqua), size: 6, sizeAttenuation: false })));
     }
     this.camera.near = D * 1e-3;
     this.camera.far = D * 200;
