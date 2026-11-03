@@ -46,6 +46,7 @@ same numbers as the code here.
 from __future__ import annotations
 
 import math
+import sys
 import time
 
 import numpy as np
@@ -145,6 +146,29 @@ def _symmetrize(C: np.ndarray, block: int = 512) -> None:
         avg = 0.5 * (C[s:e, e:] + C[e:, s:e].T)
         C[s:e, e:] = avg
         C[e:, s:e] = avg.T
+
+
+def contract_cubic(L3: np.ndarray) -> np.ndarray:
+    """The phi^4 pair matrix with coupling lambda^2 from the phi^3 vertex.
+
+    L3[(ij), m] = Lambda_ijm = lambda int u_i u_j u_m (pairs i <= j in triu order, m < M).
+    By Parseval over m,  sum_m Lambda_ijm Lambda_klm = lambda^2 int u_i u_j u_k u_l
+    (the odd-p contraction remark of the paper), here truncated at m < M:
+    C[(ij), (kl)] = sum_{m<M} L3[(ij), m] L3[(kl), m], by the BLAS rank-k update.
+    The reconstruction then runs on C and returns lambda^2 as its coupling.
+    """
+    A = np.asfortranarray(L3, dtype=float)
+    P = A.shape[0]
+    syrk = getattr(_blas, "dsyrk", None)
+    if syrk is None:
+        return A @ A.T
+    C = syrk(1.0, A, trans=0, lower=0)              # upper triangle of A A^T
+    for s in range(0, P, 512):                       # copy it to the lower one, by blocks
+        e = min(s + 512, P)
+        C[e:, s:e] = C[s:e, e:].T
+        D = C[s:e, s:e]
+        D[...] = np.triu(D) + np.triu(D, 1).T
+    return np.ascontiguousarray(C)
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +347,13 @@ def local_distances(V: np.ndarray, omega: np.ndarray, t: float):
 def _smacof(D: np.ndarray, W: np.ndarray, X: np.ndarray, iters: int = 400, tol: float = 1e-10):
     """Weighted stress majorisation: minimise sum W_rs (|X_r - X_s| - D_rs)^2."""
     if _core is not None:
-        r = _core.smacof(D, W, X, iters, tol)          # the same iteration in C++
+        try:
+            r = _core.smacof(D, W, X, iters, tol)      # the same iteration in C++
+        except np.linalg.LinAlgError:
+            raise
+        except Exception as err:                       # the compiled core misbehaved: numpy
+            print(f"kac_core smacof failed ({type(err).__name__}: {err}); using numpy", file=sys.stderr)
+            r = None
         if r is not None:
             return r
     Vm = -W.copy()
@@ -379,7 +409,13 @@ def glue_patches(D: np.ndarray, A: np.ndarray) -> np.ndarray:
     Euclidean distances, which fails for strongly non-convex drums.
     """
     if _core is not None:
-        X = _core.glue(D, A)                            # the same steps in C++
+        try:
+            X = _core.glue(D, A)                        # the same steps in C++
+        except np.linalg.LinAlgError:
+            raise
+        except Exception as err:                        # the compiled core misbehaved: numpy
+            print(f"kac_core glue failed ({type(err).__name__}: {err}); using numpy", file=sys.stderr)
+            X = None
         if X is not None:
             return X
     n = len(A)

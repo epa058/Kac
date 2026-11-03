@@ -102,6 +102,8 @@ def _to_js(a: np.ndarray):
     return to_js(memoryview(np.ascontiguousarray(a).ravel()))   # 1-d buffer -> typed array (a copy)
 
 
+# The results of the WebAssembly calls arrive as JsProxy objects; Python frees them like
+# any other object (a JsProxy has no destroy(): that is the JavaScript side's PyProxy).
 def _from_js(arr, shape) -> np.ndarray:
     return np.frombuffer(arr.to_py(), dtype=np.float64).reshape(shape).copy()
 
@@ -138,7 +140,6 @@ def lowest_eigenpairs(Kf, Mf, k: int):
             w = _from_js(res.w, (k,))
             V = _from_js(res.V, (k, n))
             info = _from_js(res.info, (5,))
-        res.destroy()
     if rc != 0:
         raise RuntimeError(f"kac_eigs failed with code {rc}")
     return w, V.T, {"factor": info[0], "lanczos": info[1], "ritz": info[2], "steps": int(info[3]),
@@ -163,7 +164,6 @@ def glue(D: np.ndarray, A: np.ndarray):
         res = _js.glue(n, _to_js(D), _to_js(A))
         rc = int(res.rc)
         X = _from_js(res.X, (n, 2)) if rc == 0 else None
-        res.destroy()
     if rc != 0:
         raise np.linalg.LinAlgError(f"kac_glue failed with code {rc}")
     return X
@@ -187,7 +187,6 @@ def smacof(D: np.ndarray, W: np.ndarray, X: np.ndarray, iters: int, tol: float):
         if rc == 0:
             X = _from_js(res.X, (n, 2))
             stress = float(res.stress)
-        res.destroy()
     if rc != 0:
         raise np.linalg.LinAlgError(f"kac_smacof failed with code {rc}")
     return X, stress
