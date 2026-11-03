@@ -80,6 +80,13 @@ its own undo history.
       Fourier terms, computed from 2048 samples. A note gives the rms difference from f
       when it is above 0.2 % of the mean radius. Switching back to Type f(x) without moving a
       slider restores the typed formula exactly; otherwise the series stays, as text.
+    - Dragging the curve works as for a typed formula, with the coefficients following. A
+      drag adds a·K(x − c), where K is the N-term cosine series of a bump (or, with Shift,
+      a spike) of width w, scaled so that K(0) = 1. a = y − f(c) then makes the curve pass
+      exactly through the pointer, and sideways the pointer moves c. The width is at least
+      2.2/N, below which the cut-off terms would leave visible ripples; the wheel sets w,
+      and the label says when N limits it. The added bump is shown at the bottom of the
+      graph, with its ripples.
 
 Moves that would make a boundary cross itself, or a hole leave the drum, are refused. The
 reconstruction and the polygon fit work the same way for all three modes. The

@@ -346,6 +346,55 @@ export function fourierFormula(fc) {
   return s;
 }
 
+// The narrowest bump that N terms reproduce without visible ripples (its Fourier
+// coefficients fall like e^{-n^2 w^2 / 2}, so N w of about 2.2 keeps the cut-off part small).
+export function fourierMinWidth(N) { return 2.2 / Math.max(1, N); }
+
+// A bump (or spike) of width w as an N-term cosine series centred at 0, scaled to 1 at
+// its centre: K(t) = k[0] + sum_n k[n] cos(n t), K(0) = 1. Adding a K(x - c) to f moves
+// f(c) by exactly a, so a drag can make the curve pass through the pointer.
+export function fourierKernel(kind, w, N, M = 1024) {
+  const g = FUNCS[kind][1];
+  const h = new Float64Array(M);
+  for (let k = 0; k < M; k++) h[k] = g((TAU * k) / M, 0, w);
+  const kk = new Float64Array(N + 1);
+  for (let k = 0; k < M; k++) kk[0] += h[k];
+  kk[0] /= M;
+  for (let n = 1; n <= N; n++) {
+    let c = 0;
+    for (let k = 0; k < M; k++) c += h[k] * Math.cos((TAU * n * k) / M);
+    kk[n] = (2 * c) / M;
+  }
+  let K0 = 0;
+  for (let n = 0; n <= N; n++) K0 += kk[n];
+  for (let n = 0; n <= N; n++) kk[n] /= K0;
+  return kk;
+}
+
+// f(x) for the coefficients {a0, A, phi}
+export function fourierValue(fc, x) {
+  let v = fc.a0;
+  for (let i = 0; i < fc.A.length; i++) if (fc.A[i]) v += fc.A[i] * Math.cos((i + 1) * (x - fc.phi[i]));
+  return v;
+}
+
+// fc plus a K(x - c): in the form a0 + sum (al_n cos nx + be_n sin nx), then back to A_n, phi_n
+export function fourierAddKernel(fc, kern, a, c) {
+  const out = { N: fc.N, a0: fc.a0 + a * kern[0], A: [], phi: [] };
+  for (let i = 0; i < fc.N; i++) {
+    const n = i + 1, A = fc.A[i] || 0, ph = fc.phi[i] || 0;
+    const al = A * Math.cos(n * ph) + a * kern[n] * Math.cos(n * c);
+    const be = A * Math.sin(n * ph) + a * kern[n] * Math.sin(n * c);
+    const amp = Math.hypot(al, be);
+    const per = TAU / n;
+    let p = amp > 1e-12 ? Math.atan2(be, al) / n : 0;
+    p = ((p % per) + per) % per;
+    out.A.push(amp < 5e-4 ? 0 : amp);
+    out.phi.push(amp < 5e-4 || per - p < 1e-9 ? 0 : p);
+  }
+  return out;
+}
+
 // The first N Fourier coefficients of f in that form, from M samples, and the rms of
 // what the N terms leave out, relative to |a0| (null if f is not finite everywhere).
 export function fourierProject(f, N, M = 2048) {
@@ -586,8 +635,9 @@ export class FormulaGraph {
   }
 
   _local(e) { const r = this.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-  // the graph is edited by its handles only for a typed formula (the Fourier form has sliders)
-  _editable() { const st = this.app.state; return !st.locked && !st.busy && !!st.fxCompiled && st.fxKind !== 'fourier'; }
+  _editable() { const st = this.app.state; return !st.locked && !st.busy && !!st.fxCompiled; }
+  // the Fourier form: a drag adds an N-term bump to the coefficients (no handles)
+  _fourier() { return this.app.state.fxKind === 'fourier'; }
 
   // the curve near the cursor?
   _nearCurve(s) {
@@ -604,7 +654,7 @@ export class FormulaGraph {
   // the handle (a bump or spike term of f, drawn at (c, f(c))) under the cursor
   _handleAt(s) {
     const cf = this.app.state.fxCompiled;
-    if (!cf) return null;
+    if (!cf || this._fourier()) return null;
     let best = null, bestD = 10;
     cf.brushes.forEach((b, k) => {
       if (!b) return;
@@ -620,10 +670,24 @@ export class FormulaGraph {
   // is f without that term, so that the term's height can make the curve pass through the
   // pointer: f(c) = base(c) + a, since bump and spike are 1 at their centre.
   _startDrag(s, kind, term, w) {
+    if (this._fourier()) { this._startFourierDrag(s, kind, w); return; }
     const cf = this.app.state.fxCompiled, f0 = cf.f, g = FUNCS[kind][1];
     const base = term ? (x) => f0(x) - term.a * g(x, term.c, term.w) : f0;
     const c0 = term ? term.c : Math.min(TAU, Math.max(0, this.wx(s[0])));
     this.drag = { kind, w, base, src: cf.src, term, c0, c: c0, a: term ? term.a : 0, startS: s, moved: false };
+    this.app.pushUndo();
+    this.dirty = true;
+  }
+
+  // The Fourier form: the coefficients at the start, and the N-term bump (of width at least
+  // what N terms allow) that the drag adds, a K(x - c), with a chosen so that f(c) = y.
+  _startFourierDrag(s, kind, w) {
+    const fc = this.app.state.fourier;
+    const fc0 = { N: fc.N, a0: fc.a0, A: [...fc.A], phi: [...fc.phi] };
+    const wf = Math.max(w, fourierMinWidth(fc.N));
+    const kern = fourierKernel(kind, wf, fc.N);
+    const c0 = Math.min(TAU, Math.max(0, this.wx(s[0])));
+    this.drag = { fourier: true, kind, w: wf, kern, fc0, base: (x) => fourierValue(fc0, x), c0, c: c0, a: 0, startS: s, moved: false };
     this.app.pushUndo();
     this.dirty = true;
   }
@@ -658,7 +722,8 @@ export class FormulaGraph {
       // under a still pointer, the pointer would map to ever larger values and run away
       const y = this.wy(Math.min(r.y1 + 40, Math.max(r.y0 - 40, s[1])));
       d.a = y - d.base(c);
-      this.app.setFormula(this._withTerm(d), { fromDrag: true });
+      if (d.fourier) this.app.setFourier(fourierAddKernel(d.fc0, d.kern, d.a, c), { fromDrag: true });
+      else this.app.setFormula(this._withTerm(d), { fromDrag: true });
       this.app.onGraphHover(d.c);
       this.canvas.style.cursor = 'grabbing';
     } else {
@@ -779,8 +844,13 @@ export class FormulaGraph {
     const bc = d ? d.c : hh ? hh.b.c : near ? near.x : null;
     if (bc !== null && cf) {
       const kind = d ? d.kind : hh ? hh.b.kind : this.shift ? 'spike' : 'bump';
-      const w = d ? d.w : hh ? hh.b.w : this.width;
-      const g = FUNCS[kind][1];
+      const four = this._fourier(), N = four ? st.fourier.N : 0;
+      const w = d ? d.w : hh ? hh.b.w : four ? Math.max(this.width, fourierMinWidth(N)) : this.width;
+      let g = FUNCS[kind][1];
+      if (four) {
+        const kern = d && d.kern ? d.kern : this._kernCache(kind, w, N);
+        g = (x, c) => { let v = kern[0]; for (let n = 1; n <= N; n++) v += kern[n] * Math.cos(n * (x - c)); return v; };
+      }
       ctx.beginPath();
       for (let i = 0; i <= 400; i++) {
         const x = TAU * i / 400, h = g(x, bc, w);
@@ -791,7 +861,7 @@ export class FormulaGraph {
       ctx.fillStyle = rgba(C.gold, 0.16); ctx.fill();
       ctx.font = '11.5px -apple-system, "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = rgba(C.gold, 0.9); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText(`${kind}, w = ${fmtNum(w)}`, this.sx(bc), this.sy(0) - 32);
+      ctx.fillText(four ? `${kind}, w = ${fmtNum(w)}, ${N} terms` : `${kind}, w = ${fmtNum(w)}`, this.sx(bc), this.sy(0) - 32);
     }
     // the curve f; where f <= 0 it is drawn in gold, and the radius actually used,
     // r = f + shift, is drawn dashed (sampleFormula)
@@ -879,6 +949,12 @@ export class FormulaGraph {
         ctx.strokeText(t, tx, q[1] - 8); ctx.fillText(t, tx, q[1] - 8);
       }
     }
+  }
+
+  _kernCache(kind, w, N) {
+    const key = `${kind}|${w}|${N}`;
+    if (!this.kernKey || this.kernKey !== key) { this.kernKey = key; this.kern = fourierKernel(kind, w, N); }
+    return this.kern;
   }
 
   _dot(ctx, q, r, fill, stroke, width = 1.5) {

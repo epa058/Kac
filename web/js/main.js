@@ -3,7 +3,7 @@
 import { Plane2D } from './view2d.js';
 import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick, polygonWithHolesOk, loopsMeasure } from './geometry.js';
 import { FreeformEditor, FREEFORM_PRESETS, cloneLoops, validateLoops, measureLoops, domainSpec } from './freeform.js';
-import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_PRESETS, fmtNum, fourierFormula, fourierProject } from './formula.js';
+import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_PRESETS, fmtNum, fourierFormula, fourierProject, fourierMinWidth } from './formula.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
 import { PhiPDynamics } from './dynamics.js';
@@ -113,6 +113,14 @@ const app = {
     if (!opts.fromDrag) fxGraph.fitRange();
     fxGraph.dirty = true;
   },
+  // the Fourier form: new coefficients (from a drag on the graph); the sliders follow
+  setFourier(fc, opts = {}) {
+    state.fourier = fc;
+    state.fourierTouched = true;
+    showFourierNote('');
+    syncFourierSliders();
+    app.setFormula(fourierFormula(fc), { fromFourier: true, fromDrag: !!opts.fromDrag });
+  },
   // the drum as closed polylines, for drawing (formula mode)
   displayLoops() {
     if (state.mode === 'formula') return state.locked && state.sol && state.sol.loops ? state.sol.loops
@@ -178,7 +186,13 @@ function drawFxPreview() {
   drawDrumPreview($('fxPreview'), state.fxSample, state.fxHover, state.fxCompiled && state.fxCompiled.f);
 }
 function updateBrushLabel(w) {
-  $('fxBrush').classList.toggle('hidden', state.fxKind === 'fourier');
+  if (state.fxKind === 'fourier') {
+    const N = state.fourier.N, wmin = fourierMinWidth(N);
+    $('fxBrush').innerHTML = `<b>Drag the curve</b> to bend it; the sliders follow. Bump width w = ${fmtNum(Math.max(w, wmin))}` +
+      (w < wmin ? ` (the narrowest ${N} terms allow)` : '') +
+      ': scroll to change it, hold Shift for a spike.';
+    return;
+  }
   $('fxBrush').innerHTML = `<b>Drag the curve</b> to add a handle: a bump of width w = ${fmtNum(w)} (scroll to change w; hold Shift for a spike). ` +
     '<b>Drag a handle</b> to move it; right-click to remove it.';
 }
@@ -253,6 +267,22 @@ function buildFourierRows() {
   list.innerHTML = rows.join('');
   updateFourierValues();
 }
+// the slider positions and values from state.fourier (a slider's range grows if needed)
+function syncFourierSliders() {
+  const fc = state.fourier, list = $('fourierList');
+  const put = (sel, v) => {
+    const el = list.querySelector(sel);
+    if (!el) return;
+    if (v > +el.max) el.max = Math.ceil(1.25 * v * 10) / 10;
+    el.value = v;
+  };
+  put('input[data-c="a0"]', fc.a0);
+  for (let n = 1; n <= fc.N; n++) {
+    put(`input[data-c="A"][data-n="${n}"]`, fc.A[n - 1]);
+    put(`input[data-c="phi"][data-n="${n}"]`, fc.phi[n - 1] * DEG);
+  }
+  updateFourierValues();
+}
 function updateFourierValues() {
   const fc = state.fourier, list = $('fourierList');
   const set = (k, t) => { const el = list.querySelector(`[data-v="${k}"]`); if (el) el.textContent = t; };
@@ -294,6 +324,7 @@ $('fourierN').addEventListener('change', (e) => {
   if (dropped) state.fourierTouched = true;
   buildFourierRows();
   app.setFormula(fourierFormula(fc), { fromFourier: true });
+  updateBrushLabel(fxGraph.width);
 });
 function setFxKind(kind) {
   if (kind === state.fxKind || state.locked) return;
