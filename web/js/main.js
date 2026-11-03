@@ -326,6 +326,7 @@ function onPolygonChanged() {
   } else info = `vertices: ${n} · area: ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter: ${fmt(perimeter(pts), 4)}`;
   $('polyInfo').textContent = info;
   refreshButtons();
+  plane.hover = null;          // it may point at a vertex that is gone; the next mouse move sets it again
   plane.dirty = true;
   if (state.view3d && scene3d) {
     scene3d.setDomain(displayDomain());
@@ -1293,9 +1294,15 @@ function frame(now) {
     refreshDisplays();
   }
   if (state.reconAnim) stepAlignAnimation(now);
-  if (state.view3d) { if (scene3d) scene3d.render(); }
-  else if (!$('graph').classList.contains('hidden')) { if (fxGraph.dirty) fxGraph.draw(); }
-  else if (plane.dirty) plane.draw();
+  // an error while drawing must not stop the loop (the page would freeze); it is logged once
+  try {
+    if (state.view3d) { if (scene3d) scene3d.render(); }
+    else if (!$('graph').classList.contains('hidden')) { if (fxGraph.dirty) fxGraph.draw(); }
+    else if (plane.dirty) plane.draw();
+  } catch (err) {
+    if (!frame.failed) { console.error('drawing failed:', err); frame.failed = true; }
+    plane.hover = null;
+  }
   requestAnimationFrame(frame);
 }
 

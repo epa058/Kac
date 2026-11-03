@@ -271,7 +271,7 @@ export class Scene3D {
     const b = this.bounds;
     const cx = (b.xmin + b.xmax) / 2, cy = (b.ymin + b.ymax) / 2;
     const D = this.D;
-    const dist = D * 1.9;
+    const dist = D * 2.6;               // the drum framed clear of the side and bottom panels
     this.controls.target.set(cx, cy, 0);
     this.camera.position.set(cx + 0.15 * dist, cy - 0.8 * dist, 0.62 * dist);
     this.controls.update();

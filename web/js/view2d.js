@@ -10,8 +10,10 @@ import { C, rgba } from './theme.js';
 const VERTEX_HIT_PX = 9;
 const EDGE_HIT_PX = 7;
 const CLICK_SLOP_PX = 4;
-const DOUBLE_MS = 400;          // a double-click: the second click within this time ...
-const DOUBLE_PX = 8;            // ... and this distance of the first
+// A double-click is the browser's dblclick event, so it follows the system's double-click
+// time. The clicks it consists of have already been handled one by one by then; for the
+// polygon, a double-click inside undoes what they did (each click inside adds a vertex)
+// and makes a hole instead.
 
 export class Plane2D {
   constructor(canvas, app) {
@@ -180,6 +182,7 @@ export class Plane2D {
     c.addEventListener('pointercancel', () => { this.drag = null; this.dirty = true; });
     c.addEventListener('pointerleave', () => { if (!this.drag) { this.mouseS = null; this.hover = null; this.dirty = true; } });
     c.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
+    c.addEventListener('dblclick', (e) => this._onDblClick(e));
   }
 
   _onDown(e) {
@@ -291,17 +294,13 @@ export class Plane2D {
     if (isClick && this.editor) {
       this.editor.onEmptyClick(s);
     } else if (isClick && app.state.mode === 'polygon') {
-      const now = performance.now(), pc = this._polyClick;
-      if (pc && pc.inside && now - pc.t < DOUBLE_MS && Math.hypot(s[0] - pc.s[0], s[1] - pc.s[1]) < DOUBLE_PX) {
-        // a double-click inside the polygon: take back what its first click did (it added
-        // a vertex there), then make a triangular hole
-        this._polyClick = null;
-        if (pc.changed) { app.state.undo.pop(); app.setPolygonLoops(pc.before); }
-        this._addTriangleHole(pc.s);
-      } else {
+      {
         const hit = this._hitTest(s);
-        const before = this._copyLoops();
-        const inside = !hit && this._insidePolygon(this.toWorld(...s));
+        // remembered for a double-click: the drum before this click, and whether the click
+        // was inside it, away from its edges
+        this._clicks = (this._clicks || []).filter((c) => performance.now() - c.t < 2000).slice(-3);
+        this._clicks.push({ t: performance.now(), s, before: this._copyLoops(), undoLen: app.state.undo.length,
+                            inside: !hit && this._insidePolygon(this.toWorld(...s)) });
         let changed = false;
         if (hit && hit.type === 'vertex') {
           // clicking a vertex does nothing
@@ -317,7 +316,6 @@ export class Plane2D {
           if (cand) { app.pushUndo(); app.setPolygon(cand); changed = true; }
           else app.toast('No way to add that vertex without the boundary crossing itself (or a hole).');
         }
-        this._polyClick = { t: now, s, before, changed, inside };
       }
     } else if (d.type === 'pan' && d.button === 2 && !d.moved && this._editable()) {
       const hit = this._hitTest(s);
@@ -330,6 +328,29 @@ export class Plane2D {
     this.fieldCache = this.fieldCache && this.fieldCache.panning ? null : this.fieldCache;
     this.hover = this._editable() ? this._hitTest(s) : null;
     this.canvas.style.cursor = this._cursor();
+    this.dirty = true;
+  }
+
+  // a double-click: in freeform mode the editor makes a hole; in polygon mode, a double-click
+  // inside the polygon undoes what its two clicks did and makes a triangular hole
+  _onDblClick(e) {
+    if (!this._editable()) return;
+    const s = this._local(e);
+    if (this.editor) { this.editor.onDoubleClick(s); return; }
+    if (this.app.state.mode !== 'polygon') return;
+    // the first click of this double-click: the earliest recent click near this point
+    const now = performance.now();
+    const near = (this._clicks || []).filter((c) => now - c.t < 1500 && Math.hypot(c.s[0] - s[0], c.s[1] - s[1]) < 12);
+    const first = near.length >= 2 ? near[near.length - 2] : near[0];
+    if (!first || !first.inside) return;         // e.g. outside the polygon: the clicks stand
+    this._clicks = [];
+    const app = this.app;
+    if (app.state.undo.length > first.undoLen) {
+      app.state.undo.length = first.undoLen;     // drop the clicks' undo steps ...
+      app.setPolygonLoops(first.before);         // ... and their changes
+    }
+    this._addTriangleHole(first.s);
+    this.hover = this._hitTest(s);
     this.dirty = true;
   }
 
@@ -592,7 +613,7 @@ export class Plane2D {
     } else if (editable && app.state.mode === 'polygon') {
       const loops = this._loops();
       // highlighted edge
-      if (this.hover && this.hover.type === 'edge' && !d) {
+      if (this.hover && this.hover.type === 'edge' && !d && loops[this.hover.loop] && loops[this.hover.loop].length > this.hover.index) {
         const L = loops[this.hover.loop], n = L.length;
         const a = this.toScreen(...L[this.hover.index]);
         const b = this.toScreen(...L[(this.hover.index + 1) % n]);
@@ -651,11 +672,11 @@ export class Plane2D {
     } else if (app.state.mode !== 'polygon') {
       // nothing to label
     } else if (editable && d && d.type === 'vertex' && !d.invalid) {
-      const p = this._loops()[d.loop][d.index];
-      label = this.fmtPoint(p); at = this.toScreen(...p);
+      const p = (this._loops()[d.loop] || [])[d.index];
+      if (p) { label = this.fmtPoint(p); at = this.toScreen(...p); }
     } else if (editable && this.hover && this.hover.type === 'vertex' && !d) {
-      const p = this._loops()[this.hover.loop][this.hover.index];
-      label = this.fmtPoint(p); at = this.toScreen(...p);
+      const p = (this._loops()[this.hover.loop] || [])[this.hover.index];
+      if (p) { label = this.fmtPoint(p); at = this.toScreen(...p); }
     }
     if (label) {
       ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';

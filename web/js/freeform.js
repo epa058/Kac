@@ -19,8 +19,6 @@ import { closestOnSegment, pointInPolygon, signedArea } from './geometry.js';
 const HANDLE_HIT_PX = 9;
 const CURVE_HIT_PX = 7;
 const SLOP_PX = 4;
-const DOUBLE_MS = 400;           // double-click: second click within this time ...
-const DOUBLE_PX = 8;             // ... and this distance of the first one
 
 // ---------------------------------------------------------------- the curve
 // Tangent at B of the circle through A, B, C, pointing from A towards C. Inversion about
@@ -248,7 +246,6 @@ export class FreeformEditor {
     this.plane = plane;
     this.app = app;
     this.cache = null;
-    this.lastClick = null;
   }
 
   get loops() { return this.app.state.ff.loops; }
@@ -402,16 +399,14 @@ export class FreeformEditor {
     if (d.invalid) this.app.toast('That move would make the boundary cross itself (or a hole leave the drum).');
   }
 
-  // A click on empty space. The second click of a double-click inside the drum makes a
-  // small hole there: radius a tenth of the drum's size, or half the room to the nearest
-  // boundary if that is less. It can then be bent and resized like the boundary.
-  onEmptyClick(s) {
-    const now = performance.now(), lc = this.lastClick;
-    if (!(lc && now - lc.t < DOUBLE_MS && Math.hypot(s[0] - lc.s[0], s[1] - lc.s[1]) < DOUBLE_PX)) {
-      this.lastClick = { t: now, s };
-      return;
-    }
-    this.lastClick = null;
+  // a click on empty space does nothing (a double-click there makes a hole)
+  onEmptyClick() {}
+
+  // A double-click inside the drum, away from its boundary, makes a small hole there:
+  // radius a tenth of the drum's size, or half the room to the nearest boundary if that is
+  // less. It can then be bent and resized like the boundary.
+  onDoubleClick(s) {
+    if (this.hitTest(s)) return;                 // on the boundary: the clicks did the work
     const w = this.plane.toWorld(...s);
     if (!this.insideDrum(w)) { this.app.toast('Double-click inside the drum to make a hole there.'); return; }
     const P = this.fine()[0].pts;
