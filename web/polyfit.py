@@ -141,11 +141,12 @@ def eigenvalue_jacobian(mesh: DeformedMesh, p: np.ndarray, w: np.ndarray, U: np.
     return J
 
 
-def vertex_entries(mesh: DeformedMesh, p: np.ndarray, U: np.ndarray, n: int) -> np.ndarray:
-    """int u_i^2 u_j^2 for i, j < n with the nodal quadrature of solver.vertex_tensor."""
+def vertex_entries(mesh: DeformedMesh, p: np.ndarray, U: np.ndarray, n: int, power: int = 4) -> np.ndarray:
+    """int u_i^2 u_j^2 (power 4) or int u_i^2 u_j (power 3) for i, j < n, with the nodal
+    quadrature of solver.vertex_tensor and solver.cubic_vertex."""
     wq = solver.nodal_weights(p, mesh.tri_used)
     U2 = U[:n] ** 2
-    return (U2 * wq) @ U2.T
+    return (U2 * wq) @ (U[:n] if power == 3 else U2).T
 
 
 # ---------------------------------------------------------------------------
@@ -308,13 +309,26 @@ def simple_indices(omega: np.ndarray, rel_gap: float = 1e-2) -> np.ndarray:
     return (gap > rel_gap) & (np.r_[gap[1:], np.inf] > rel_gap)
 
 
-def _pairs(simple: np.ndarray, n: int):
-    iu = np.triu_indices(n)
+def _pairs(simple: np.ndarray, n: int, power: int = 4):
+    """The entries (n, m) of the vertex used in the check: Lambda_nnmm is symmetric, so
+    n <= m; Lambda_nnm is not, so all n, m. Both eigenvalues simple."""
+    iu = np.triu_indices(n) if power == 4 else np.indices((n, n)).reshape(2, -1)
     keep = simple[:n][iu[0]] & simple[:n][iu[1]]
     return iu[0][keep], iu[1][keep]
 
 
-def model_accuracy(P: np.ndarray, target_nodes: int, k: int, n_l: int, simple: np.ndarray):
+def _align_signs(a: np.ndarray, d: np.ndarray, j: np.ndarray) -> np.ndarray:
+    """Lambda_nnm changes sign with u_m, whose sign is a choice of basis: flip the
+    entries a of each column m to agree with d (phi^3 only)."""
+    a = a.copy()
+    for m in np.unique(j):
+        sel = j == m
+        if a[sel] @ d[sel] < 0:
+            a[sel] = -a[sel]
+    return a
+
+
+def model_accuracy(P: np.ndarray, target_nodes: int, k: int, n_l: int, simple: np.ndarray, power: int = 4):
     """How much the model's eigenvalues and vertex entries change when the mesh is refined
     from target_nodes to 3 target_nodes (rms, relative): mismatches below this carry no
     information about the drum."""
@@ -323,21 +337,26 @@ def model_accuracy(P: np.ndarray, target_nodes: int, k: int, n_l: int, simple: n
         r = solver.dirichlet_modes(P, n_modes=max(k, n_l), target_nodes=nodes)
         wq = solver.nodal_weights(r["nodes"], r["triangles"])
         U2 = r["modes"][:n_l] ** 2
-        out.append((r["eigenvalues"][:k], (U2 * wq) @ U2.T))
+        out.append((r["eigenvalues"][:k], (U2 * wq) @ (r["modes"][:n_l] if power == 3 else U2).T))
     (wa, Ia), (wb, Ib) = out
-    i, j = _pairs(simple, n_l)
+    i, j = _pairs(simple, n_l, power)
     e_omega = float(np.sqrt(np.mean((wa / wb - 1.0) ** 2)))
-    e_lambda = float(np.sqrt(np.mean((Ia[i, j] - Ib[i, j]) ** 2) / np.mean(Ib[i, j] ** 2)))
+    a = _align_signs(Ia[i, j], Ib[i, j], j) if power == 3 else Ia[i, j]
+    e_lambda = float(np.sqrt(np.mean((a - Ib[i, j]) ** 2) / np.mean(Ib[i, j] ** 2)))
     return e_omega, e_lambda
 
 
-def vertex_check(mesh: DeformedMesh, P: np.ndarray, Lnn: np.ndarray, n_l: int, simple: np.ndarray):
-    """Compare the candidate's int u_n^2 u_m^2 with the data Lambda_nnmm (simple eigenvalues),
+def vertex_check(mesh: DeformedMesh, P: np.ndarray, Lnn: np.ndarray, n_l: int, simple: np.ndarray,
+                 power: int = 4):
+    """Compare the candidate's int u_n^2 u_m^2 with the data Lambda_nnmm (power 4), or its
+    int u_n^2 u_m with Lambda_nnm (power 3, signs of u_m matched), simple eigenvalues,
     with the coupling fitted: returns (coupling, relative rms mismatch)."""
     w, U, p = solve(mesh, P, n_l)
-    I = vertex_entries(mesh, p, U, n_l)
-    i, j = _pairs(simple, n_l)
+    I = vertex_entries(mesh, p, U, n_l, power)
+    i, j = _pairs(simple, n_l, power)
     a, d = I[i, j], np.asarray(Lnn)[i, j]
+    if power == 3:
+        a = _align_signs(a, d, j)
     lam = float((a @ d) / (a @ a))
     return lam, float(np.sqrt(np.mean((lam * a - d) ** 2) / np.mean(d ** 2)))
 
@@ -350,11 +369,12 @@ def interior_angles(P: np.ndarray) -> np.ndarray:
 
 
 def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int = 60,
-                vertices: int | None = None, v_min: int = 3, v_max: int = 14, progress=None) -> dict:
+                vertices: int | None = None, v_min: int = 3, v_max: int = 14, progress=None,
+                power: int = 4) -> dict:
     """Best-fit polygon to the data.
 
     omega   : eigenvalues omega_1..omega_N (data)
-    Lnn     : Lambda_nnmm, n, m < N (data)
+    Lnn     : Lambda_nnmm, n, m < N (data); for power = 3, Lambda_nnm
     lam_hat : coupling estimated from the data (reconstruct.estimate_coupling)
     curve   : the reconstructed boundary (data-only reconstruction), the starting shape
     vertices: fix the number of vertices (an explicit assumption); None chooses it
@@ -396,7 +416,7 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
             break
     if V0 is None:
         V0 = v_max
-    e_w, e_l = model_accuracy(P_guess, target_nodes, k_s, n_s, simple)
+    e_w, e_l = model_accuracy(P_guess, target_nodes, k_s, n_s, simple, power)
     say(f"model accuracy: eigenvalues {e_w:.1e}, vertex {e_l:.1e}")
 
     def score(r_w, r_l):
@@ -409,7 +429,7 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
             P, res = fit_vertices(omega, initial_polygon(curve, V) if P0 is None else P0,
                                   target_nodes, stages=(10, k_s), iters=12)
             r_w = float(np.sqrt(np.mean(res ** 2)))
-            _, r_l = vertex_check(DeformedMesh(P, target_nodes), P, Lnn, n_s, simple)
+            _, r_l = vertex_check(DeformedMesh(P, target_nodes), P, Lnn, n_s, simple, power)
         except Exception as e:                   # a failed candidate counts as inconsistent
             failures[V] = f"{type(e).__name__}: {e}"
             say(f"  {V} vertices: fit failed ({failures[V]})")
@@ -463,8 +483,8 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
     stages = tuple(k for k in (20, 40, 60, 80, 100, 120, 150) if k < n_fit) + (n_fit,)
     P, res = fit_vertices(omega, P, target_nodes, stages=stages, iters=15)
     n_l = int(min(20, len(Lnn)))
-    lam_fit, r_l = vertex_check(DeformedMesh(P, target_nodes), P, Lnn, n_l, simple)
-    e_w, e_l = model_accuracy(P, target_nodes, n_fit, n_l, simple)
+    lam_fit, r_l = vertex_check(DeformedMesh(P, target_nodes), P, Lnn, n_l, simple, power)
+    e_w, e_l = model_accuracy(P, target_nodes, n_fit, n_l, simple, power)
     r_w = float(np.sqrt(np.mean(res ** 2)))
     return {
         "polygon": P,
@@ -482,6 +502,7 @@ def fit_polygon(omega, Lnn, lam_hat: float, curve, target_nodes: int, n_fit: int
                             "vertex": (t[2] if np.isfinite(t[2]) else None),
                             "consistent": bool(t[0] <= 1)} for v, t in sorted(trials.items())},
         "n_eigenvalues": n_fit,
-        "n_vertex_entries": int(len(_pairs(simple, n_l)[0])),
+        "n_vertex_entries": int(len(_pairs(simple, n_l, power)[0])),
+        "power": int(power),
         "time": time.perf_counter() - t0,
     }

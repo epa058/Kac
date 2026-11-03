@@ -858,6 +858,36 @@ def vertex_tensor(modes: np.ndarray, weights: np.ndarray, coupling: float = 1.0,
     return C.T                                     # symmetric; C-ordered view
 
 
+def cubic_vertex(modes: np.ndarray, weights: np.ndarray, coupling: float = 1.0,
+                 n: int | None = None, m: int | None = None, chunk_entries: int = 10_000_000) -> np.ndarray:
+    """Lambda_ijm = coupling * int u_i u_j u_m dx (the phi^3 vertex) for i <= j < n and
+    m < m, as a matrix L3[(ij), m] with the pairs in numpy's triu_indices order.
+
+    Same nodal quadrature as vertex_tensor: L3 = Z^T U_m^T with Z[x, (ij)] =
+    w_x u_i(x) u_j(x), accumulated over blocks of nodes with BLAS dgemm.
+    """
+    N = modes.shape[0] if n is None else int(n)
+    M = modes.shape[0] if m is None else int(m)
+    U = modes[:max(N, M)]
+    iu, ju = np.triu_indices(N)
+    P = len(iu)
+    used = np.flatnonzero((weights > 0) & np.any(U != 0, axis=0))
+    chunk = max(64, int(chunk_entries // max(P, 1)))
+    gemm = getattr(scipy.linalg.blas, "dgemm", None)
+    out = np.zeros((P, M), order="F")
+    for s in range(0, len(used), chunk):
+        idx = used[s:s + chunk]
+        Uc = U[:, idx]
+        Zt = Uc[:N][iu] * Uc[:N][ju]                # (P, c): the pair products
+        Zt *= weights[idx]
+        if gemm is not None:                        # out += Zt Uc[:M]^T
+            out = gemm(1.0, Zt, Uc[:M], beta=1.0, c=out, trans_b=1, overwrite_c=1)
+        else:
+            out += Zt @ Uc[:M].T
+    out *= coupling
+    return out
+
+
 def _fill_lower(C: np.ndarray, block: int = 512) -> None:
     """Copy the upper triangle of a square matrix into its lower triangle, in place
     and by blocks (no full-size temporary)."""
@@ -942,7 +972,13 @@ def reconstruct_payload(payload: dict) -> dict:
 async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     """reconstruct_payload, with the large matrix steps (Lambda, C @ Omega, the power
     iteration) done by ops: reconstruct.LocalOps (numpy, the default) or, in the
-    browser, kac_core.PoolOps (a pool of Web Workers). Same result either way."""
+    browser, kac_core.PoolOps (a pool of Web Workers). Same result either way.
+
+    power = 4 (the default): the data are omega and Lambda_ijkl. power = 3: the data are
+    omega and the cubic vertex Lambda_ijm, i, j < N, m < M = contract * N (at most 400);
+    the reconstruction contracts it over m to the quartic pair matrix with coupling
+    lambda^2 (reconstruct.contract_cubic) and returns lambda = sqrt of that (lambda > 0
+    by convention: odd-p data fix lambda only up to its sign)."""
     import reconstruct as rc
     ops = ops or rc.LocalOps()
     t0 = time.perf_counter()
@@ -952,28 +988,46 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     coupling = float(payload.get("coupling", 1.0))
     if not coupling > 0:
         raise PolygonError("the coupling lambda must be positive")
+    power = int(payload.get("power", 4))
+    if power not in (3, 4):
+        raise PolygonError("the interaction must be phi^3 or phi^4")
+    contract = int(payload.get("contract", 2))
+    if power == 3 and contract not in (1, 2, 4):
+        raise PolygonError("the contracted index runs to N, 2N or 4N")
+    M = min(contract * n_lam, 400) if power == 3 else n_lam
     key = (_shape_key(spec), target)
     entry = _CACHE.get(payload.get("solution_id"))
     r = entry[1] if entry and entry[0] == key else None
-    # about 60 nodes per mode keeps ~14 nodes per wavelength at omega_N
-    target_lam = max(target, 60 * n_lam)
-    if r is None or r["modes"].shape[0] < n_lam or target_lam > target:
-        r = dirichlet_modes(spec, n_modes=n_lam, target_nodes=target_lam)
+    # about 60 nodes per mode keeps ~14 nodes per wavelength at omega_N (and 30 at
+    # omega_M for the contracted index of the cubic vertex)
+    target_lam = max(target, 60 * n_lam, 30 * M if power == 3 else 0)
+    if r is None or r["modes"].shape[0] < M or target_lam > target:
+        r = dirichlet_modes(spec, n_modes=M, target_nodes=target_lam)
         r["weights"] = nodal_weights(r["nodes"], r["triangles"])
     n_lam = min(n_lam, r["modes"].shape[0])
+    M = min(M, r["modes"].shape[0])
     omega = r["eigenvalues"][:n_lam]
-    if hasattr(ops, "vertex_tensor"):
-        Lam = await ops.vertex_tensor(r["modes"], r["weights"], coupling, n_lam)
-    else:
-        Lam = vertex_tensor(r["modes"], r["weights"], coupling, n=n_lam)
-    t_data = time.perf_counter() - t0
-
-    n_entries = int(Lam.size)
     iu, ju = np.triu_indices(n_lam)
     dpos = np.flatnonzero(iu == ju)
-    Lnn = Lam[np.ix_(dpos, dpos)].copy()             # Lambda_nnmm, kept for the polygon fit
+    if power == 3:
+        L3 = cubic_vertex(r["modes"], r["weights"], coupling, n=n_lam, m=M)   # the data
+        n_entries = int(L3.size)
+        Lnn = L3[dpos, :n_lam].copy()                # Lambda_nnm, kept for the polygon fit
+        t_data = time.perf_counter() - t0
+        Lam = rc.contract_cubic(L3)                  # part of the reconstruction (data only)
+        del L3
+    else:
+        if hasattr(ops, "vertex_tensor"):
+            Lam = await ops.vertex_tensor(r["modes"], r["weights"], coupling, n_lam)
+        else:
+            Lam = vertex_tensor(r["modes"], r["weights"], coupling, n=n_lam)
+        t_data = time.perf_counter() - t0
+        n_entries = int(Lam.size)
+        Lnn = Lam[np.ix_(dpos, dpos)].copy()         # Lambda_nnmm, kept for the polygon fit
     out = await rc.reconstruct_async(omega, Lam, overwrite=True, ops=ops)  # data only: (omega, Lambda)
     del Lam
+    if power == 3:                                   # the contraction carries lambda^2
+        out["coupling"] = math.sqrt(max(out["coupling"], 0.0))
     al = rc.align_to(r["outline"], out["boundary"], out["points"])
     diam = _diameter(r["outline"])
     Rm, c, tr = al["rotation"], al["center"], al["translation"]
@@ -982,7 +1036,7 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     # reconstructed curve; the original polygon only for the comparison afterwards
     rid = _NEXT_ID[0]
     _NEXT_ID[0] += 1
-    _RECON[rid] = {"omega": omega.copy(), "Lnn": Lnn, "coupling": out["coupling"],
+    _RECON[rid] = {"omega": omega.copy(), "Lnn": Lnn, "coupling": out["coupling"], "power": power,
                    "curve": out["boundary"], "target_nodes": int(target_lam),
                    "original": r["outline"], "original_is_polygon": bool(r["is_polygon"])}
     for old in sorted(_RECON)[:-3]:
@@ -990,6 +1044,8 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     return {
         "recon_id": rid,
         "n_lambda": n_lam,
+        "power": power,
+        "contract_m": int(M) if power == 3 else None,   # phi^3: the third index runs to M
         "n_entries": n_entries,
         "omega_max": float(omega[-1]),
         "coupling": coupling,
@@ -1017,9 +1073,11 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
         "time_data": t_data,
         "time_reconstruct": out["timings"]["total"],
         "compute": {                                     # what did the work (shown on hover)
-            "lambda": getattr(ops, "label", "numpy") if hasattr(ops, "vertex_tensor") else "numpy (BLAS)",
+            "lambda": "BLAS (cubic vertex)" if power == 3 else
+                      getattr(ops, "label", "numpy") if hasattr(ops, "vertex_tensor") else "numpy (BLAS)",
             "states": getattr(ops, "label", "numpy"),
-            "embedding": "C++" if rc._core is not None and rc._core.available() else "numpy",
+            "embedding": "numpy (the C++ core failed)" if rc._core_failed else
+                         "C++" if rc._core is not None and rc._core.available() else "numpy",
         },
     }
 
@@ -1041,7 +1099,8 @@ def fitpoly_payload(payload: dict) -> dict:
     if nv is not None and not 3 <= nv <= 30:
         raise PolygonError("the number of vertices must be between 3 and 30")
     f = polyfit.fit_polygon(entry["omega"], entry["Lnn"], entry["coupling"], entry["curve"],
-                            entry["target_nodes"], n_fit=min(60, len(entry["omega"])), vertices=nv)
+                            entry["target_nodes"], n_fit=min(60, len(entry["omega"])), vertices=nv,
+                            power=entry.get("power", 4))
     P = f["polygon"]
     orig = entry["original"]
     al = rc.align_to(orig, P, dense=2000)
@@ -1070,6 +1129,7 @@ def fitpoly_payload(payload: dict) -> dict:
         "trials": {str(k): v for k, v in f["trials"].items()},
         "n_eigenvalues": f["n_eigenvalues"],
         "n_vertex_entries": f["n_vertex_entries"],
+        "power": f["power"],
         "hausdorff": al["hausdorff"],
         "mean_distance": al["mean_distance"],
         "vertex_error": float(vdist.max()) if is_poly else None,   # fitted vertex to nearest original vertex

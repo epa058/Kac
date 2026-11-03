@@ -176,7 +176,7 @@ export class Plane2D {
 
     if (d.editor) {
       this.editor.onMove(d, s, e);
-      this.canvas.style.cursor = d.type === 'ff-hole' ? 'crosshair' : 'grabbing';
+      this.canvas.style.cursor = 'grabbing';
       this.dirty = true;
       return;
     }

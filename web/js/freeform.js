@@ -19,8 +19,8 @@ import { closestOnSegment, pointInPolygon, signedArea } from './geometry.js';
 const HANDLE_HIT_PX = 9;
 const CURVE_HIT_PX = 7;
 const SLOP_PX = 4;
-const DOUBLE_MS = 380;           // double-click: second press within this time ...
-const DOUBLE_PX = 8;             // ... and this distance of the first click
+const DOUBLE_MS = 400;           // double-click: second click within this time ...
+const DOUBLE_PX = 8;             // ... and this distance of the first one
 
 // ---------------------------------------------------------------- the curve
 // Tangent at B of the circle through A, B, C, pointing from A towards C. Inversion about
@@ -242,8 +242,7 @@ export function measureLoops(loops) {
 //   right-click a handle     delete it (a hole goes when it has fewer than 3)
 //   right-click a hole       delete the hole
 //   Shift + drag             move a hole (or, on the outer boundary, the whole drum)
-//   double-click and hold    inside the drum: a hole grows until released (moving the
-//                            mouse while holding sets its radius)
+//   double-click             inside the drum: a small hole there (a circle of 4 handles)
 export class FreeformEditor {
   constructor(plane, app) {
     this.plane = plane;
@@ -320,7 +319,6 @@ export class FreeformEditor {
 
   // pointer down with the left button: returns a drag, or null to let the plane pan
   onDown(s, e) {
-    const now = performance.now();
     const hit = this.hitTest(s);
     const w = this.plane.toWorld(...s);
     if (hit && e.shiftKey) {
@@ -330,12 +328,6 @@ export class FreeformEditor {
       return { type: 'ff-handle', loop: hit.loop, index: hit.index, orig: cloneLoops(this.loops) };
     }
     if (hit && hit.type === 'curve') return { type: 'ff-curve', hit };
-    const lc = this.lastClick;
-    if (lc && now - lc.t < DOUBLE_MS && Math.hypot(s[0] - lc.s[0], s[1] - lc.s[1]) < DOUBLE_PX) {
-      this.lastClick = null;
-      if (!this.insideDrum(w)) { this.app.toast('Double-click and hold inside the drum to grow a hole there.'); return null; }
-      return { type: 'ff-hole', center: w, t0: now, r: 0, rmax: this._maxRadius(w), follow: false };
-    }
     return null;
   }
 
@@ -355,12 +347,6 @@ export class FreeformEditor {
   onMove(d, s, e) {
     const pl = this.plane;
     const w = pl.toWorld(...s);
-    if (d.type === 'ff-hole') {
-      const rs = Math.hypot(w[0] - d.center[0], w[1] - d.center[1]);
-      if (d.moved) d.follow = true;
-      if (d.follow) d.r = Math.min(rs, d.rmax);
-      return;
-    }
     if (!d.moved) return;
     if (d.type === 'ff-curve') {
       // dragging the curve: bend it through a new smooth handle
@@ -396,16 +382,6 @@ export class FreeformEditor {
   }
 
   onUp(d, s, e) {
-    if (d.type === 'ff-hole') {
-      if (d.r * this.plane.view.scale >= 4) {
-        const loops = cloneLoops(this.loops);
-        loops.push(circleLoop(d.center[0], d.center[1], d.r));
-        const bad = validateLoops(loops);
-        if (bad) this.app.toast(`No room for a hole there: ${bad}.`);
-        else { this.app.pushUndo(); this.app.setFreeform(loops); }
-      }
-      return;
-    }
     if (!d.moved) {
       if (d.type === 'ff-curve') {               // click on the curve: a corner there
         const loops = cloneLoops(this.loops);
@@ -426,8 +402,30 @@ export class FreeformEditor {
     if (d.invalid) this.app.toast('That move would make the boundary cross itself (or a hole leave the drum).');
   }
 
-  // a click on empty space (remembered, for double-click-and-hold)
-  onEmptyClick(s) { this.lastClick = { t: performance.now(), s }; }
+  // A click on empty space. The second click of a double-click inside the drum makes a
+  // small hole there: radius a tenth of the drum's size, or half the room to the nearest
+  // boundary if that is less. It can then be bent and resized like the boundary.
+  onEmptyClick(s) {
+    const now = performance.now(), lc = this.lastClick;
+    if (!(lc && now - lc.t < DOUBLE_MS && Math.hypot(s[0] - lc.s[0], s[1] - lc.s[1]) < DOUBLE_PX)) {
+      this.lastClick = { t: now, s };
+      return;
+    }
+    this.lastClick = null;
+    const w = this.plane.toWorld(...s);
+    if (!this.insideDrum(w)) { this.app.toast('Double-click inside the drum to make a hole there.'); return; }
+    const P = this.fine()[0].pts;
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (const [x, y] of P) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
+    const r = Math.min(0.1 * Math.max(xmax - xmin, ymax - ymin), 0.5 * this._maxRadius(w));
+    if (!(r * this.plane.view.scale >= 3)) { this.app.toast('Too close to the boundary for a hole there.'); return; }
+    const loops = cloneLoops(this.loops);
+    loops.push(circleLoop(w[0], w[1], r));
+    const bad = validateLoops(loops);
+    if (bad) { this.app.toast(`No room for a hole there: ${bad}.`); return; }
+    this.app.pushUndo();
+    this.app.setFreeform(loops);
+  }
 
   onRightClick(s) {
     const hit = this.hitTest(s);
@@ -456,15 +454,6 @@ export class FreeformEditor {
       const pl = this.plane, p = this.loops[hover.loop].pts[hover.index];
       this.onRightClick(pl.toScreen(p[0], p[1]));
     }
-  }
-
-  // called every frame while a hole grows
-  tick(d, now) {
-    if (d.type !== 'ff-hole' || d.follow) return false;
-    const t = (now - d.t0) / 1000;
-    const px = 4 + 60 * t + 40 * t * t;            // grows faster the longer it is held
-    d.r = Math.min(px / this.plane.view.scale, d.rmax);
-    return true;
   }
 
   // ------------------------------------------------------------- drawing
@@ -510,26 +499,11 @@ export class FreeformEditor {
     if (d && d.invalid && d.type === 'ff-handle' && d.ghost) {
       this._dotAt(ctx, pl.toScreen(...d.ghost), 6, rgba(C.pink, 0.25), C.pink, 2);
     }
-    if (d && d.type === 'ff-hole') {
-      const q = pl.toScreen(...d.center), r = d.r * pl.view.scale;
-      ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(r, 1), 0, 2 * Math.PI);
-      ctx.fillStyle = C.bg; ctx.fill();
-      ctx.setLineDash([5, 4]); ctx.strokeStyle = C.aqua; ctx.lineWidth = 1.8; ctx.stroke(); ctx.setLineDash([]);
-      this._dotAt(ctx, q, 2, C.aqua, null);
-      if (d.rmax > 0 && d.r >= d.rmax * 0.999) {
-        ctx.beginPath(); ctx.arc(q[0], q[1], r + 3, 0, 2 * Math.PI);
-        ctx.strokeStyle = rgba(C.gold, 0.7); ctx.lineWidth = 1; ctx.stroke();
-      }
-    }
   }
 
-  // coordinates shown next to the hovered or dragged handle, or the radius of a growing hole
+  // coordinates shown next to the hovered or dragged handle
   label() {
     const pl = this.plane, d = pl.drag, h = pl.hover;
-    if (d && d.type === 'ff-hole') {
-      const q = pl.toScreen(...d.center);
-      return { text: `r = ${d.r.toFixed(Math.max(2, pl.coordDecimals()))}`, at: [q[0] + d.r * pl.view.scale, q[1]] };
-    }
     let p = null;
     if (d && d.type === 'ff-handle' && !d.invalid) p = this.loops[d.loop].pts[d.index];
     else if (!d && h && h.type === 'handle') p = this.loops[h.loop].pts[h.index];

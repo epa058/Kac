@@ -148,6 +148,9 @@ def _symmetrize(C: np.ndarray, block: int = 512) -> None:
         C[e:, s:e] = avg.T
 
 
+_core_failed = False        # set when the compiled embedding failed and numpy took over
+
+
 def contract_cubic(L3: np.ndarray) -> np.ndarray:
     """The phi^4 pair matrix with coupling lambda^2 from the phi^3 vertex.
 
@@ -353,6 +356,8 @@ def _smacof(D: np.ndarray, W: np.ndarray, X: np.ndarray, iters: int = 400, tol: 
             raise
         except Exception as err:                       # the compiled core misbehaved: numpy
             print(f"kac_core smacof failed ({type(err).__name__}: {err}); using numpy", file=sys.stderr)
+            global _core_failed
+            _core_failed = True
             r = None
         if r is not None:
             return r
@@ -415,6 +420,8 @@ def glue_patches(D: np.ndarray, A: np.ndarray) -> np.ndarray:
             raise
         except Exception as err:                        # the compiled core misbehaved: numpy
             print(f"kac_core glue failed ({type(err).__name__}: {err}); using numpy", file=sys.stderr)
+            global _core_failed
+            _core_failed = True
             X = None
         if X is not None:
             return X
@@ -823,6 +830,8 @@ async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = No
     (LocalOps by default; kac_core.PoolOps in the browser): the result is the same.
     """
     t0 = time.perf_counter()
+    global _core_failed
+    _core_failed = False
     say = progress or (lambda msg: None)
     omega = np.asarray(omega, dtype=float)
     N = len(omega)

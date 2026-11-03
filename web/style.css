@@ -103,6 +103,7 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 #fxInput:focus-visible { outline: 2px solid var(--aqua); outline-offset: 1px; }
 #fxInput.invalid { border-color: var(--pink); }
 .fx-error { color: var(--pink); margin-top: 5px; line-height: 1.35; }
+.fx-warn { margin-top: 5px; line-height: 1.35; }
 .fx-brush { margin-top: 6px; line-height: 1.4; }
 .fx-brush b { color: var(--ink); font-weight: 600; }
 .mode-hint { margin-top: 6px; line-height: 1.4; }
@@ -147,6 +148,8 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .time-slider { flex: 1; min-width: 160px; accent-color: var(--accent); }
 #timeVal { min-width: 92px; }
 .phi4-row { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.seg-power { margin-top: 0; padding: 2px; }
+.seg-power .seg-btn { padding: 2px 12px; font-size: 13px; }
 label.slider { font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
 label.slider input { width: 120px; accent-color: var(--accent); }
 label.slider span { min-width: 34px; font-variant-numeric: tabular-nums; color: var(--muted); }

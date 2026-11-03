@@ -46,6 +46,7 @@
         <textarea id="fxInput" rows="1" spellcheck="false" autocomplete="off"
                   title="For example 1 + 0.3cos(5x), {x < pi: 1, 0.6}, 1 + 0.4bump(x, pi/2, 0.3). Enter computes the modes.">1</textarea>
         <div id="fxError" class="small fx-error hidden"></div>
+        <div id="fxWarn" class="small warn fx-warn hidden"></div>
         <div id="fxBrush" class="small muted fx-brush"></div>
       </div>
       <div class="row">
@@ -94,7 +95,7 @@
         </select>
       </div>
       <div id="polyInfo" class="muted small">No vertices yet.</div>
-      <div class="small muted mode-hint hidden" data-for-mode="freeform">Drag the boundary to bend it, click it to add a corner; double-click and hold inside to grow a hole.</div>
+      <div class="small muted mode-hint hidden" data-for-mode="freeform">Drag the boundary to bend it, click it to add a corner; double-click inside to make a hole.</div>
     </section>
 
     <section>
@@ -134,15 +135,16 @@
       </ul>
       <div class="help-sub">Freeform</div>
       <ul>
-        <li>The drum starts as the unit disk. Its boundary is a smooth curve through the handles (rings); four handles on a circle give exactly that circle.</li>
+        <li>The drum starts as the unit disk. Its boundary is a smooth curve through the handles (rings).</li>
         <li><b>Drag the boundary</b> anywhere to bend it: a new handle appears there and follows the mouse. <b>Drag a handle</b> to move it.</li>
-        <li><b>Click the boundary</b> to add a corner (diamond), where the curve may turn sharply. <b>Click a handle</b> to switch it between smooth and corner. Between two corners the boundary is straight.</li>
-        <li><b>Double-click and hold</b> inside the drum: a hole grows until you let go (or move the mouse to set its size). Holes are edited like the boundary.</li>
-        <li><b>Right-click</b> a handle to delete it, or a hole's boundary to delete the hole. <b>Shift-drag</b> moves a hole (on the outer boundary: the whole drum).</li>
+        <li><b>Click a point on the boundary</b> to turn it into a corner (diamond). <b>Click a handle</b> to switch it between smooth and corner. The boundary edge between two corners is straight.</li>
+        <li><b>Double-click</b> inside the drum to make a hole. Holes can be edited like the boundary.</li>
+        <li><b>Right-click</b> a handle to delete it, or a hole's boundary to delete the hole.</li>
+        <li><b>Shift-drag</b> the outer boundary to move the whole drum; <b>shift-drag</b> a hole's boundary to move the hole.</li>
       </ul>
       <div class="help-sub">Formula</div>
       <ul>
-        <li>Type the radius <i>r = f(x)</i> at each angle <i>x</i> in [0, 2π]; f must be positive with f(0) = f(2π). The graph shows f, and the box on the right shows the drum.</li>
+        <li>Type the radius <i>r = f(x)</i> at each angle <i>x</i> in [0, 2π]. The graph shows f, and the box on the right shows the drum.</li>
         <li>Allowed: + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, sin, cos, tan, exp, ln, sqrt, abs, min, max, mod, floor, …, and piecewise definitions as in Desmos: <span class="mono">{x &lt; pi: 1, 0.6}</span>.</li>
         <li><b>Drag the graph</b> to change it: a term <span class="mono">a·bump(x, c, w)</span> is added at the point you drag (with <b>Shift</b>, a sharp <span class="mono">spike</span>) and the formula updates with it. <b>Scroll</b> to change the width w. Dragging the same place again adjusts the same term.</li>
         <li>Kinks and jumps of f become corners of the drum (marked on the graph); a jump makes the boundary run along the ray.</li>
@@ -152,7 +154,8 @@
         <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
-        <li>Switch on <b>φ⁴ interaction</b> to evolve φₜₜ − Δφ + (λ/6)φ³ = 0 from the selected mode, starting at amplitude A; the bars show how energy spreads to other modes.</li>
+        <li>Switch on the <b>interaction</b> to evolve φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; the bars show how energy spreads to other modes. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
+        <li><b>φ³ / φ⁴</b> also chooses the data of the reconstruction: Λ_ijkl, or the cubic vertex Λ_ijm, which is contracted over m to the 4-vertex with coupling λ² (λ > 0 by convention, since φ³ data fix λ only up to sign).</li>
         <li><b>Reconstruct drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
         <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result. For a curved drum it shows how well a polygon can mimic it.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
@@ -177,6 +180,17 @@
       </div>
       <div class="small muted fit-hint">any number from 10 to 200</div>
       <div id="nLambdaWarn" class="small warn n-warn hidden">⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.</div>
+      <div id="contractBox" class="hidden">
+        <div class="row field">
+          <label for="contract">m ≤</label>
+          <select id="contract" title="φ³: the vertex Λ_ijm is contracted over its third index m; Σ_m Λ_ijm Λ_klm tends to λ²∫u_i u_j u_k u_l as m runs further">
+            <option value="1">N</option>
+            <option value="2" selected>2N</option>
+            <option value="4">4N (at most 400)</option>
+          </select>
+        </div>
+        <div class="small muted fit-hint">the contracted index of Λ_ijm; 2N is close to φ⁴ quality</div>
+      </div>
       <button id="btnRecon" class="primary wide" title="Reconstruct the shape of the drum from (ω, Λ) alone">Reconstruct drum</button>
       <div id="reconInfo" class="small muted recon-info"></div>
       <div id="reconToggles" class="row hidden">
@@ -239,19 +253,24 @@
       </span>
     </div>
     <div class="player-row phi4-row">
-      <label class="switch" title="Turn on to evolve with the cubic term of a φ⁴ theory">
+      <label class="switch" title="Turn on to evolve with the interaction term of a φ³ or φ⁴ theory">
         <input type="checkbox" id="phi4" role="switch">
         <span class="switch-track" aria-hidden="true"></span>
-        φ⁴ interaction
+        <span id="phiName">φ⁴ interaction</span>
         <span class="switch-state" aria-hidden="true"></span>
       </label>
+      <div id="powerSeg" class="seg seg-power" role="tablist" aria-label="Interaction"
+           title="The interaction: it sets the dynamics, and which vertex the reconstruction uses">
+        <button class="seg-btn" data-p="3" role="tab" title="φ³: the vertex Λ_ijk = λ∫u_i u_j u_k">φ³</button>
+        <button class="seg-btn active" data-p="4" role="tab" title="φ⁴: the vertex Λ_ijkl = λ∫u_i u_j u_k u_l">φ⁴</button>
+      </div>
     </div>
     <div class="player-row phi4-params">
-      <label class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in Λ_ijkl">Coupling constant strength (λ)
+      <label id="lambdaLabel" class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in the vertex Λ_ijkl = λ∫u_i u_j u_k u_l"><span id="lambdaLabelText">Coupling constant strength (λ)</span>
         <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
         <span id="lambdaVal" class="wide-val">1</span>
       </label>
-      <label id="ampLabel" class="slider disabled" title="Peak displacement of the initial mode (turn on φ⁴ interaction to set it)">Initial amplitude (A)
+      <label id="ampLabel" class="slider disabled" title="Peak displacement of the initial mode (turn on the interaction to set it)">Initial amplitude (A)
         <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
         <span id="ampVal">1.00</span>
       </label>

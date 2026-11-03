@@ -6,7 +6,7 @@ import { FreeformEditor, FREEFORM_PRESETS, cloneLoops, validateLoops, measureLoo
 import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_PRESETS, fmtNum } from './formula.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
-import { Phi4Dynamics } from './dynamics.js';
+import { PhiPDynamics } from './dynamics.js';
 import { C, NAMES, rgba } from './theme.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,8 +40,9 @@ const state = {
   playing: false, t: 0, speed: 1, tMax: 10, tDrag: false,
   levels: 6, showFill: true, height: 1, wire: false,
   polyVersion: 0,
-  // phi^4 interaction
-  phi4: false, lambdaExp: 0, lambdaRef: 1, ampExp: 0, dyn: null, fieldVersion: 0,
+  // phi^p interaction (p = 3 or 4; the same p and lambda give the vertex for the
+  // reconstruction). phi4 is the on/off switch of the dynamics, whatever p is.
+  phi4: false, power: 4, contract: 2, lambdaExp: 0, lambdaRef: 1, ampExp: 0, dyn: null, fieldVersion: 0,
   // reconstruction from (omega, Lambda)
   solveParams: null, recon: null, reconShow: true, reconPoints: true, reconDisks: false,
   insetShow: true, reconAnim: null,
@@ -141,6 +142,10 @@ function compileFx() {
   $('fxError').textContent = state.fxError || '';
   $('fxError').classList.toggle('hidden', !state.fxError);
   $('fxInput').classList.toggle('invalid', !!state.fxError);
+  // f was repaired (shifted up, or closed by a straight edge): say how
+  const warn = !state.fxError && state.fxSample ? state.fxSample.warnings : [];
+  $('fxWarn').innerHTML = warn.map((w) => `⚠ ${w}`).join('<br>');
+  $('fxWarn').classList.toggle('hidden', !warn.length);
   drawFxPreview();
 }
 function drawFxPreview() {
@@ -461,14 +466,9 @@ function showSolution(sol) {
   $('modes').classList.remove('hidden');
   $('player').classList.remove('hidden');
   if (scene3d) scene3d.setSolution(sol);
-  // phi^4: the default coupling gives mode 1 a 5 % Duffing shift at amplitude 1
-  state.dyn = new Phi4Dynamics(sol);
-  const s1 = state.dyn.selfCoupling(0);
-  state.lambdaRef = nice1(0.05 * 16 * sol.evals[0] * sol.umax[0] * sol.umax[0] / s1);
-  updateLambdaLabel();
+  makeDynamics();
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
-  $('reconInfo').innerHTML = 'Uses only the eigenvalues ω_n and the 4-vertex matrix elements Λ_ijkl at the current λ. ' +
-    'The mesh and eigenfunctions are not passed to the reconstruction.';
+  showReconIntro();
   $('reconToggles').classList.add('hidden');
   selectMode(0);
   refreshButtons();
@@ -560,7 +560,7 @@ function updateModeLabel() {
   const j = md.j, s = sub(j + 1);
   $('modeLabel').innerHTML = state.phi4
     ? `<b>Mode ${j + 1}</b> &nbsp;·&nbsp; φ(x, 0) = A u${s}(x)/max|u${s}|, φₜ(x, 0) = 0` +
-      ` &nbsp;·&nbsp; φₜₜ − Δφ + (λ/6) φ³ = 0 on ${state.sol.k} modes`
+      ` &nbsp;·&nbsp; φₜₜ − Δφ + ${state.power === 3 ? '(λ/2) φ²' : '(λ/6) φ³'} = 0 on ${state.sol.k} modes`
     : `<b>Mode ${j + 1}</b> &nbsp;·&nbsp; u(x, t) = u${s}(x) cos(√ω${s} t)`;
 }
 
@@ -599,7 +599,43 @@ function refreshDisplays() {
   }
 }
 
-// ------------------------------------------------------------ phi^4 interaction
+// ------------------------------------------------------------ phi^p interaction
+const SUP = { 3: '³', 4: '⁴' };
+// The dynamics for the current p. The default coupling gives mode 1 a 5 % frequency
+// shift at amplitude 1 (dynamics.js, couplingForShift).
+function makeDynamics() {
+  if (!state.sol) return;
+  state.dyn = new PhiPDynamics(state.sol, state.power);
+  state.lambdaRef = nice1(state.dyn.couplingForShift(0, 0.05));
+  updateLambdaLabel();
+}
+function setPower(p) {
+  if (p === state.power) return;
+  state.power = p;
+  for (const b of document.querySelectorAll('#powerSeg .seg-btn')) b.classList.toggle('active', +b.dataset.p === p);
+  $('phiName').textContent = `φ${SUP[p]} interaction`;
+  $('lambdaLabelText').textContent = 'Coupling constant strength (λ)';
+  $('lambdaLabel').title = `Coupling λ in the action term (λ/${p}!)∫φ${SUP[p]}; also the λ in the vertex ` +
+    (p === 3 ? 'Λ_ijk = λ∫u_i u_j u_k' : 'Λ_ijkl = λ∫u_i u_j u_k u_l');
+  $('contractBox').classList.toggle('hidden', p !== 3);
+  makeDynamics();
+  if (state.modeData) selectMode(state.modeData.j);
+  if (!state.recon) showReconIntro();
+}
+for (const b of document.querySelectorAll('#powerSeg .seg-btn')) b.onclick = () => setPower(+b.dataset.p);
+$('contract').onchange = (e) => { state.contract = +e.target.value; if (!state.recon) showReconIntro(); };
+
+// what the reconstruction will use, before it is run
+function showReconIntro() {
+  const m = { 1: 'N', 2: '2N', 4: '4N' }[state.contract];
+  $('reconInfo').innerHTML = state.power === 3
+    ? `Uses only the eigenvalues ω_n and the 3-vertex Λ_ijm = λ∫u_i u_j u_m (i, j ≤ N, m ≤ ${m}) at the current λ. ` +
+      'Contracting it over m, Σ_m Λ_ijm Λ_klm ≈ λ²∫u_i u_j u_k u_l, gives the 4-vertex with coupling λ², ' +
+      'and the φ⁴ reconstruction runs on that. The mesh and eigenfunctions are not passed to the reconstruction.'
+    : 'Uses only the eigenvalues ω_n and the 4-vertex matrix elements Λ_ijkl at the current λ. ' +
+      'The mesh and eigenfunctions are not passed to the reconstruction.';
+}
+
 function restartDynamics() {
   const md = state.modeData;
   if (!md || !state.dyn) return;
@@ -623,9 +659,13 @@ function updatePhi4Info() {
   // The total energy is conserved by the equations, so its change is a numerical error;
   // it is shown only if it becomes large enough to matter.
   const drift = (E.total - d.E0) / d.E0;
+  const p = d.power;
   $('phi4Info').innerHTML =
-    `energy in other modes: ${pct(other)} · interaction energy (λ/4!)∫φ⁴dx: ${pct(E.interaction / E.total)}` +
-    (Math.abs(drift) > 0.005 ? ` · <span class="warn">⚠ energy drift ${pct(drift)}: the time step is too coarse ` +
+    `energy in other modes: ${pct(other)} · interaction energy (λ/${p}!)∫φ${SUP[p]}dx: ${pct(E.interaction / E.total)}` +
+    (d.escaped ? ` · <span class="warn">⚠ at t = ${d.escaped.t.toFixed(3)} the field escaped over the barrier of the ` +
+      `cubic potential: (λ/6)φ³ is unbounded below, so at this amplitude and λ the motion is not bound. ` +
+      `Lower A or λ.</span>`
+      : Math.abs(drift) > 0.005 ? ` · <span class="warn">⚠ energy drift ${pct(drift)}: the time step is too coarse ` +
       `for this amplitude; results are approximate</span>` : '');
   drawEnergyBars(E);
 }
@@ -840,9 +880,12 @@ function showReconInfo(r) {
     `<div class="legend"><span class="swatch"></span>reconstructed boundary, superposed on the original ` +
     `by the best rigid motion for comparison</div>` +
     `<div class="results">` +
-    row('reconstructed λ', `<b>${fmt(r.coupling_estimate, 5)}</b>`) +
+    row('reconstructed λ', `<b>${fmt(r.coupling_estimate, 5)}</b>`, false, r.power === 3
+      ? 'the square root of the coupling λ² of the contracted vertex; its sign is fixed by the convention λ > 0 (φ³ data determine λ only up to sign)' : '') +
     row('original λ', fmt(r.coupling, 5)) +
-    row('modes', `N = ${r.n_lambda}`, true) +
+    row('data', r.power === 3 ? `ω_n, Λ_ijm (i, j ≤ N, m ≤ ${r.contract_m}): ${r.n_entries.toLocaleString()} numbers`
+      : `ω_n, Λ_ijkl: ${r.n_entries.toLocaleString()} numbers`, true) +
+    row('modes', `N = ${r.n_lambda}`) +
     row('points', `${r.n_points}`) +
     row('resolution', `2π/√ω_N = ${fmt(r.resolution, 3)}`) +
     row('Hausdorff error', `${ofDiam(r.hausdorff / diam)}<br>` +
@@ -889,9 +932,9 @@ function showFitInfo(f) {
   const tried = Object.entries(f.trials).map(([v, t]) => `${v}${t.consistent ? ' ✓' : ' ✗'}`).join(', ');
   // the numbers behind the verdict, on hover
   const details = `${f.vertices_fixed ? 'number of vertices assumed' : `vertex counts tried: ${tried}`}\n` +
-    `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, Λ_nnmm ${fmtE(f.vertex_mismatch)}\n` +
-    `model accuracy: eigenvalues ${fmtE(f.accuracy_eigenvalues)}, Λ_nnmm ${fmtE(f.accuracy_vertex)}\n` +
-    `data used: ${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries Λ_nnmm`;
+    `mismatch: eigenvalues ${fmtE(f.rms_mismatch)}, ${f.power === 3 ? 'Λ_nnm' : 'Λ_nnmm'} ${fmtE(f.vertex_mismatch)}\n` +
+    `model accuracy: eigenvalues ${fmtE(f.accuracy_eigenvalues)}, ${f.power === 3 ? 'Λ_nnm' : 'Λ_nnmm'} ${fmtE(f.accuracy_vertex)}\n` +
+    `data used: ${f.n_eigenvalues} eigenvalues, ${f.n_vertex_entries} entries ${f.power === 3 ? 'Λ_nnm' : 'Λ_nnmm'}`;
   const verdict = f.consistent
     ? '<span class="verdict-ok">✓ consistent with a polygon</span>'
     : `<span class="verdict-bad">✗ ${f.vertices_fixed ? `no ${f.n_vertices}-gon fits the data`
@@ -993,13 +1036,16 @@ $('btnRecon').onclick = async () => {
   state.busy = true; refreshButtons();
   $('btnRecon').disabled = true;
   $('busy').classList.remove('hidden');
-  $('busyText').textContent = `Computing Λ_ijkl for N = ${N} modes and reconstructing shape…`;
+  $('busyText').textContent = state.power === 3
+    ? `Computing Λ_ijm for N = ${N} (m ≤ ${state.contract === 1 ? '' : state.contract}N) and reconstructing shape…`
+    : `Computing Λ_ijkl for N = ${N} modes and reconstructing shape…`;
   try {
     const eng = await enginePromise;
     await new Promise((r) => setTimeout(r, 30));
     const res = await eng.reconstruct({
       solution_id: state.sol.solutionId, ...state.solveParams.req,
       target_nodes: state.solveParams.target, n_lambda: N, coupling: lambdaValue(),
+      power: state.power, contract: state.contract,
     });
     clearFit();
     state.recon = res;
@@ -1076,9 +1122,17 @@ function setTMax(T) {
 // t = 0 on a fixed grid of steps (dynamics.js), so it does not depend on how t was reached.
 function goToTime(T) {
   state.t = Math.max(0, T);
-  if (state.phi4 && state.dyn) { state.dyn.seek(state.t); updatePhi4Info(); }
+  if (state.phi4 && state.dyn) { state.dyn.seek(state.t); clampToEscape(); updatePhi4Info(); }
   updateTime();
   refreshDisplays();
+}
+// phi^3: the run ends where the field escaped; time cannot go past it
+function clampToEscape() {
+  const d = state.dyn;
+  if (d && d.escaped && state.t > d.t) {
+    state.t = d.t;
+    if (state.playing) setPlaying(false);
+  }
 }
 $('tSlider').addEventListener('pointerdown', () => { state.tDrag = true; setPlaying(false); });
 $('tSlider').addEventListener('input', (e) => { setPlaying(false); goToTime(parseFloat(e.target.value)); });
@@ -1191,13 +1245,13 @@ function frame(now) {
     state.t += dts;
     if (state.phi4 && state.dyn) {
       state.dyn.seek(state.t);
-      if (++infoTick % 6 === 0) updatePhi4Info();
+      if (state.dyn.escaped && state.t > state.dyn.t) { clampToEscape(); updatePhi4Info(); }
+      else if (++infoTick % 6 === 0) updatePhi4Info();
     }
     updateTime();
     refreshDisplays();
   }
   if (state.reconAnim) stepAlignAnimation(now);
-  if (plane.drag && plane.editor && plane.editor.tick(plane.drag, now)) plane.dirty = true;   // a hole growing
   if (state.view3d) { if (scene3d) scene3d.render(); }
   else if (!$('graph').classList.contains('hidden')) { if (fxGraph.dirty) fxGraph.draw(); }
   else if (plane.dirty) plane.draw();

@@ -42,11 +42,13 @@ its own undo history.
   - **Drag the boundary** anywhere to bend it through a new handle; **drag a handle** to move it.
   - **Click the boundary** to add a corner; **click a handle** to toggle smooth/corner.
     Between two corners the boundary is straight.
-  - **Double-click and hold** inside to grow a hole (moving the mouse sets its radius).
+  - **Double-click** inside to make a small hole (radius a tenth of the drum's size, or less
+    near the boundary); holes are then edited like the boundary.
   - **Right-click** a handle (or hover and press Delete) to delete it, or a hole's boundary
-    to delete the hole; **Shift-drag** moves a hole, or the whole drum.
+    to delete the hole. **Shift-drag** the outer boundary to move the whole drum, or a hole's
+    boundary to move the hole.
   - Presets include an annulus, a stadium, a half disk, and the polygon from Polygon mode.
-- **Formula**: type the radius r = f(x) at angle x ∈ [0, 2π], with f > 0 and f(0) = f(2π).
+- **Formula**: type the radius r = f(x) at angle x ∈ [0, 2π].
   - The page shows the graph of f, Desmos style, and the drum beside it.
   - Formulas may use + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, the usual
     functions (sin … atan, exp, ln, sqrt, abs, min, max, mod, floor, …), and piecewise
@@ -57,6 +59,10 @@ its own undo history.
     the width w, and dragging the same place again changes the same term.
   - Kinks and jumps of f become corners of the drum. A jump makes the boundary run along
     the ray.
+  - If f is zero or negative somewhere, the drum uses r = f − min f + 1, whose smallest
+    value is 1; the graph shows it dashed. If f(0) ≠ f(2π), the boundary is closed by a
+    straight edge along the ray x = 0, with a corner at each end. A warning under the
+    formula says when either is done.
 
 Moves that would make a boundary cross itself, or a hole leave the drum, are refused. The
 reconstruction and the polygon fit work the same way for all three modes. The
@@ -83,32 +89,68 @@ Polygon mode:
   the level curves are drawn at fixed values of the displacement, so they contract onto
   the nodal lines and expand again as the amplitude passes through zero.
 
-## The φ⁴ interaction
+## The φ³ and φ⁴ interactions
 
-The **φ⁴ interaction** box in the bottom panel adds the quartic self-interaction of the
-action ∫ (½φₜ² − ½|∇φ|² − (λ/4!) φ⁴), so the membrane obeys
+The **interaction** switch in the bottom panel adds the self-interaction of the action
+∫ (½φₜ² − ½|∇φ|² − (λ/p!) φᵖ) with p = 3 or 4 (the **φ³ / φ⁴** buttons), so the membrane
+obeys
 
-  φₜₜ − Δφ + (λ/6) φ³ = 0,  φ = 0 on ∂Ω,
+  φₜₜ − Δφ + (λ/6) φ³ = 0 (φ⁴)  or  φₜₜ − Δφ + (λ/2) φ² = 0 (φ³),  φ = 0 on ∂Ω,
 
 started from the selected mode, φ(x, 0) = A u_j(x)/max|u_j|, φₜ = 0. In the eigenbasis,
-φ = Σ a_n(t) u_n, this reads
+φ = Σ a_n(t) u_n, the φ⁴ equation reads
 
   a_l'' + ω_l a_l + (1/6) Σ_ijk Λ_ijkl a_i a_j a_k = 0,  Λ_ijkl = λ ∫ u_i u_j u_k u_l dx,
 
-truncated to the computed modes. The cubic term is evaluated on the mesh with the same
-quadrature weights that `solver.vertex_tensor` uses for Λ, so it equals the Λ contraction
-exactly. Time stepping is Strang splitting: an exact harmonic rotation of every mode and a
-nonlinear kick (symplectic; exact for λ = 0). The panel reports the Duffing frequency shift
-of the initial mode, the energy that has moved to other modes, the interaction energy and
-the energy drift of the integrator; the bars show the energy of each mode (√ scale).
-λ also sets the vertex used by the reconstruction.
+and the φ³ one a_l'' + ω_l a_l + (1/2) Σ_ij Λ_ijl a_i a_j = 0 with Λ_ijl = λ ∫ u_i u_j u_l dx,
+truncated to the computed modes.
+
+- The force is evaluated on the mesh with the same quadrature weights that
+  `solver.vertex_tensor` and `solver.cubic_vertex` use for Λ, so it equals the Λ
+  contraction exactly.
+- Time stepping is Strang splitting: an exact harmonic rotation of every mode and a
+  nonlinear kick (symplectic; exact for λ = 0).
+- The panel reports the energy that has moved to other modes, the interaction energy and
+  the energy drift of the integrator; the bars show the energy of each mode (√ scale).
+- The default λ shifts the frequency of mode 1 by about 5 % at A = 1, by a single-mode
+  estimate. For φ³ the shift is a second-order effect and comes out larger with all modes
+  (about 9 % on the square).
+- The φ³ potential is unbounded below: from about twice the default amplitude (or λ) the
+  field escapes over the barrier towards φ → −∞ in finite time. The run stops there, the
+  time cannot be moved past it, and the panel says so.
+- p and λ also set the vertex used by the reconstruction.
 
 ## Reconstructing the drum from (ω, Λ)
 
 **Reconstruct the drum** (bottom of the mode list) computes Λ_ijkl for i, j, k, l ≤ N and
 passes only the eigenvalues ω₁ … ω_N and Λ to `reconstruct.py`, which never sees the mesh,
 the eigenfunctions or the polygon. Λ is stored as its distinct entries, a
-N(N+1)/2 × N(N+1)/2 "pair matrix". The steps follow the notes:
+N(N+1)/2 × N(N+1)/2 "pair matrix".
+
+With **φ³** the data are instead the cubic vertex Λ_ijm = λ∫u_i u_j u_m for i, j ≤ N and
+m ≤ M, with M = N, 2N (the default) or 4N, at most 400.
+
+- The reconstruction first contracts the cubic vertex over m. By Parseval,
+  Σ_m Λ_ijm Λ_klm = λ² ∫ u_i u_j u_k u_l: the quartic vertex with coupling λ² (the odd-p
+  contraction remark of the paper). Here the sum is truncated at M.
+- It then runs the steps below unchanged, and returns λ̂ = √(λ̂²). φ³ data fix λ only up to
+  its sign, so λ > 0 is the convention.
+- Test results, N = 60, λ = 2.5, on six drums (6-gon, star, kite, rectangle, disk,
+  annulus):
+
+  | | m ≤ N | m ≤ 2N |
+  |---|---|---|
+  | contracted tensor, relative error | ~40 % | ~16 % |
+  | λ̂, error | 0.2–0.7 % | 0.2–0.7 % |
+  | shape (Hausdorff distance) | close to φ⁴ | within a few 10⁻³ of φ⁴ on four drums |
+
+  On the L-shape: λ̂ = 2.500 and a Hausdorff distance of 0.080 of the diameter, against
+  0.081 for φ⁴.
+- The polygon fit checks a candidate against the cubic entries Λ_nnm directly, with the
+  sign of each u_m matched (it is a choice of basis). On the L-shape it recovers the
+  vertices to 2·10⁻⁴ of the diameter.
+
+The steps follow the notes:
 
 1. **Coupling**: λ = lim 4πt Σ_k e^{−tω_k} Λ_iikk, with the missing tail k > N replaced by
    its local Weyl value and the O(t^{3/2}) boundary bias extrapolated away.
@@ -308,7 +350,7 @@ polyfit.py                best-fit polygon to the same data (assumes a polygon; 
 serve.py                  optional local server (native Python), serves this folder
 js/main.js                UI state, mode list, animation loop
 js/engine.js              chooses the local server or the in-browser engine
-js/dynamics.js            phi^4 evolution in the mode basis
+js/dynamics.js            phi^3 / phi^4 evolution in the mode basis
 js/pyodide-worker.js      runs solver.py under Pyodide in a Web Worker
 js/view2d.js              2D plane: grid, pan/zoom, polygon editor, level curves
 js/freeform.js            freeform drums: the curve through handles, validity, mouse editing

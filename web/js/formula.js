@@ -340,20 +340,33 @@ export function sampleFormula(cf) {
   }
   xs.sort((a, b) => a - b);
   const xu = xs;
-  const r = xu.map((x) => f(x));
-  const out = { xs: xu, r, error: null };
-  const bad = r.findIndex((v) => !Number.isFinite(v));
+  const fv = xu.map((x) => f(x));
+  const out = { xs: xu, fv, r: fv, error: null, warnings: [], shift: 0, open: false };
+  const bad = fv.findIndex((v) => !Number.isFinite(v));
   if (bad >= 0) { out.error = `f is not defined at x = ${xu[bad].toFixed(3)}`; out.badX = xu[bad]; return out; }
-  const neg = r.findIndex((v) => v <= 0);
-  if (neg >= 0) {
-    out.error = `the radius f(x) must be positive, but f(${xu[neg].toFixed(3)}) = ${fmtNum(r[neg])}`;
-    out.badX = xu[neg]; return out;
+  // f(0) and f(2pi) differ: the boundary is closed by a straight edge along the ray x = 0,
+  // from the end of the curve (a point just before 2pi) to its start (x = 0)
+  const f0 = f(0), f1 = f(TAU), fEnd = f(TAU - eps);
+  if (!Number.isFinite(f1) || !Number.isFinite(fEnd)) { out.error = 'f is not defined at x = 2π'; out.badX = TAU; return out; }
+  const open = !(Math.abs(f0 - f1) <= 1e-9 * (1 + Math.abs(f0)));
+  if (open) { xu.push(TAU - eps); fv.push(fEnd); }
+  out.open = open;
+  // f reaches 0 or below: the radius is f shifted up so that its smallest value is 1
+  let lo = Infinity, at = 0;
+  fv.forEach((v, i) => { if (v < lo) { lo = v; at = xu[i]; } });
+  const shift = lo <= 0 ? 1 - lo : 0;
+  const r = shift ? fv.map((v) => v + shift) : fv.slice();
+  out.r = r;
+  out.shift = shift;
+  if (shift) {
+    out.warnings.push(`f is ${lo < 0 ? 'negative' : 'zero'} at some angles (smallest value f(${at.toFixed(3)}) = ${fmtNum(lo)}), ` +
+      `so the drum uses the radius r = f(x) + ${fmtNum(shift)}, whose smallest value is 1 (dashed on the graph).`);
   }
-  const f0 = f(0), f1 = f(TAU);
-  if (!(Math.abs(f0 - f1) <= 1e-9 * (1 + Math.abs(f0)))) {
-    out.error = `f(0) = ${fmtNum(f0)} but f(2π) = ${fmtNum(f1)}: they must agree for the boundary to close`;
-    return out;
+  if (open) {
+    out.warnings.push(`f(0) = ${fmtNum(f0)} but f(2π) = ${fmtNum(f1)}, so the boundary is closed by a straight edge along ` +
+      `the ray x = 0, with a corner at each end.`);
   }
+  const rad = (x) => f(x) + shift;
   // corners: at the formula's break points, and where the polyline turns sharply compared
   // with its neighbours (a kink that the formula does not announce). A kink between two
   // samples shows as two sharp turns side by side; it is then located where the chords on
@@ -377,7 +390,8 @@ export function sampleFormula(cf) {
     xq += TAU * Math.round((0.5 * (xa + xb) - xq) / TAU);
     return xq > xa + 1e-7 && xq < xb - 1e-7 ? xq : null;
   };
-  const onBreak = (x) => brk.some((b) => Math.abs(x - b) <= 1.5 * eps);
+  // the formula's break points; with an open curve also its two ends, which stay where they are
+  const onBreak = (x) => brk.some((b) => Math.abs(x - b) <= 1.5 * eps) || (open && (x <= 1e-7 || x >= TAU - 2 * eps));
   const X = (i) => (i < 0 ? xu[i + n] - TAU : i >= n ? xu[i - n] + TAU : xu[i]);
   const Pt = (i) => pts[((i % n) + n) % n];
   const extra = [], moved = new Map();
@@ -396,8 +410,8 @@ export function sampleFormula(cf) {
     }
   }
   if (extra.length || moved.size) {
-    for (const [i, x] of moved) { const v = f(x); if (Number.isFinite(v) && v > 0) { xu[i] = x; r[i] = v; extra.push(x); } }
-    for (const x of extra.filter((x) => ![...moved.values()].includes(x))) { const v = f(x); if (Number.isFinite(v) && v > 0) { xu.push(x); r.push(v); } }
+    for (const [i, x] of moved) { const v = rad(x); if (Number.isFinite(v) && v > 0) { xu[i] = x; r[i] = v; extra.push(x); } }
+    for (const x of extra.filter((x) => ![...moved.values()].includes(x))) { const v = rad(x); if (Number.isFinite(v) && v > 0) { xu.push(x); r.push(v); } }
     const ord = xu.map((_, i) => i).sort((p, q) => xu[p] - xu[q]);
     const xs2 = ord.map((i) => xu[i]), r2 = ord.map((i) => r[i]);
     xu.length = 0; r.length = 0; xu.push(...xs2); r.push(...r2);
@@ -409,7 +423,9 @@ export function sampleFormula(cf) {
     if (isExtra.has(x) || brk.some((b) => Math.abs(x - b) <= 1.5 * eps)) return true;
     return T(i) > SHARP && T(i) > 4 * Math.max(T(i - 1), T(i + 1));
   });
-  if (cf.breaks.some((b) => b <= 1e-7 || b >= TAU - 1e-7)) corner[0] = true;
+  if (open || cf.breaks.some((b) => b <= 1e-7 || b >= TAU - 1e-7)) corner[0] = true;
+  if (open) corner[n - 1] = true;
+  out.fv = r.map((v) => v - shift);     // f itself at the samples (for the graph)
   out.pts = pts;
   out.corner = corner;
   out.area = Math.abs(signedArea(pts));
@@ -489,7 +505,7 @@ export class FormulaGraph {
     const s = this.app.state.fxSample;
     let lo = 0, hi = 1.5;
     if (s && s.r && s.r.length) {
-      const fin = s.r.filter(Number.isFinite);
+      const fin = [...(s.fv || []), ...s.r].filter(Number.isFinite);     // f and the radius used
       if (fin.length) {
         const mx = Math.max(...fin), mn = Math.min(...fin);
         hi = Math.max(0.5, 1.25 * mx);
@@ -653,7 +669,8 @@ export class FormulaGraph {
       ctx.fillStyle = rgba(C.gold, 0.9); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       ctx.fillText(`${kind}, w = ${fmtNum(w)}`, this.sx(bc), this.sy(0) - 32);
     }
-    // the curve; invalid parts (f <= 0) in pink
+    // the curve f; where f <= 0 it is drawn in gold, and the radius actually used,
+    // r = f + shift, is drawn dashed (sampleFormula)
     if (cf && smp && smp.r) {
       ctx.save();
       ctx.beginPath(); ctx.rect(r.x0 - 2, r.y0 - 50, r.x1 - r.x0 + 4, r.y1 - r.y0 + 100); ctx.clip();
@@ -663,7 +680,7 @@ export class FormulaGraph {
       xs.sort((a, b) => a - b);
       ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
       let cur = null, prev = null;
-      const flush = () => { if (cur) { ctx.strokeStyle = cur.good ? C.aqua : C.pink; ctx.stroke(); cur = null; } };
+      const flush = () => { if (cur) { ctx.strokeStyle = cur.good ? C.aqua : C.gold; ctx.stroke(); cur = null; } };
       for (const x of xs) {
         const y = cf.f(x);
         if (!Number.isFinite(y)) { flush(); prev = null; continue; }
@@ -675,15 +692,30 @@ export class FormulaGraph {
         prev = q;
       }
       flush();
+      if (!smp.error && smp.shift > 0) {
+        ctx.beginPath();
+        let first = true;
+        for (const x of xs) {
+          const y = cf.f(x);
+          if (!Number.isFinite(y)) { first = true; continue; }
+          const px = this.sx(x), py = this.sy(y + smp.shift);
+          if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py);
+        }
+        ctx.setLineDash([7, 5]); ctx.strokeStyle = C.gold; ctx.lineWidth = 1.8; ctx.stroke(); ctx.setLineDash([]);
+        const yEnd = cf.f(TAU) + smp.shift;
+        ctx.font = 'italic 12px -apple-system, "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = C.gold; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`r = f(x) + ${fmtNum(smp.shift)}`, r.x1 - 4, this.sy(yEnd) - 6);
+      }
       ctx.restore();
-      // corners of the drum (kinks and jumps of f)
+      // corners of the drum (kinks and jumps of f), on the radius used
       if (!smp.error && smp.corner) {
         smp.corner.forEach((c, i) => { if (c) this._dot(ctx, [this.sx(smp.xs[i]), this.sy(smp.r[i])], 3.2, C.bg, C.aqua); });
       }
-      // f(0) and f(2pi) must agree
-      if (smp.error && /f\(0\)/.test(smp.error)) {
-        this._dot(ctx, [this.sx(0), this.sy(cf.f(0))], 5, null, C.pink, 2);
-        this._dot(ctx, [this.sx(TAU), this.sy(cf.f(TAU))], 5, null, C.pink, 2);
+      // f(0) and f(2pi) differ: the boundary is closed along the ray x = 0
+      if (!smp.error && smp.open) {
+        this._dot(ctx, [this.sx(0), this.sy(cf.f(0) + smp.shift)], 5.5, null, C.gold, 2);
+        this._dot(ctx, [this.sx(TAU), this.sy(cf.f(TAU) + smp.shift)], 5.5, null, C.gold, 2);
       }
     }
     // readout at the cursor
