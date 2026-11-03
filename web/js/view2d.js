@@ -3,13 +3,15 @@
 // editing is done by plane.editor (freeform.js); in the formula mode the drum is
 // edited on its own graph (formula.js) and only shown here.
 
-import { niceStep, formatTick, closestOnSegment, isSimple, insertVertex } from './geometry.js';
+import { niceStep, formatTick, closestOnSegment, isSimple, insertVertex, polygonWithHolesOk, pointInPolygon } from './geometry.js';
 import { rasterize, contour, NODAL_CSS, POS_LEVEL_CSS, NEG_LEVEL_CSS } from './field.js';
 import { C, rgba } from './theme.js';
 
 const VERTEX_HIT_PX = 9;
 const EDGE_HIT_PX = 7;
 const CLICK_SLOP_PX = 4;
+const DOUBLE_MS = 400;          // a double-click: the second click within this time ...
+const DOUBLE_PX = 8;            // ... and this distance of the first
 
 export class Plane2D {
   constructor(canvas, app) {
@@ -107,27 +109,64 @@ export class Plane2D {
   _hitTest(s) {
     if (this.editor) return this.editor.hitTest(s);
     if (this.app.state.mode !== 'polygon') return null;
-    const pts = this.app.state.pts;
-    const n = pts.length;
+    // the polygon (loop 0) and its holes (loops 1, 2, ...)
+    const loops = this._loops();
     let best = null, bestD = VERTEX_HIT_PX;
-    for (let i = 0; i < n; i++) {
-      const q = this.toScreen(pts[i][0], pts[i][1]);
+    loops.forEach((L, l) => L.forEach((p, i) => {
+      const q = this.toScreen(p[0], p[1]);
       const d = Math.hypot(q[0] - s[0], q[1] - s[1]);
-      if (d < bestD) { bestD = d; best = { type: 'vertex', index: i }; }
-    }
+      if (d < bestD) { bestD = d; best = { type: 'vertex', loop: l, index: i }; }
+    }));
     if (best) return best;
-    const ne = n >= 3 ? n : n - 1;
     bestD = EDGE_HIT_PX;
-    for (let i = 0; i < ne; i++) {
-      const a = this.toScreen(...pts[i]), b = this.toScreen(...pts[(i + 1) % n]);
-      const c = closestOnSegment(s, a, b);
-      const d = Math.hypot(c.point[0] - s[0], c.point[1] - s[1]);
-      if (d < bestD && c.s > 0.02 && c.s < 0.98) {
-        bestD = d;
-        best = { type: 'edge', index: i, point: this.toWorld(c.point[0], c.point[1]) };
+    loops.forEach((L, l) => {
+      const n = L.length, ne = l > 0 || n >= 3 ? n : n - 1;
+      for (let i = 0; i < ne; i++) {
+        const a = this.toScreen(...L[i]), b = this.toScreen(...L[(i + 1) % n]);
+        const c = closestOnSegment(s, a, b);
+        const d = Math.hypot(c.point[0] - s[0], c.point[1] - s[1]);
+        if (d < bestD && c.s > 0.02 && c.s < 0.98) {
+          bestD = d;
+          best = { type: 'edge', loop: l, index: i, point: this.toWorld(c.point[0], c.point[1]) };
+        }
+      }
+    });
+    return best;
+  }
+
+  _loops() { return this.app.polyLoops(); }
+  _copyLoops() { return this._loops().map((L) => L.map((p) => [...p])); }
+
+  // Double-click inside the polygon: a triangular hole there (equilateral, pointing up),
+  // of circumradius a tenth of the polygon's size, or half the room to the nearest edge if
+  // that is less. It is then edited like the polygon.
+  _addTriangleHole(s) {
+    const app = this.app, loops = this._copyLoops(), P = loops[0];
+    const w = this.toWorld(...s);
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (const [x, y] of P) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
+    let room = Infinity;
+    for (const L of loops) {
+      for (let i = 0; i < L.length; i++) {
+        const q = closestOnSegment(w, L[i], L[(i + 1) % L.length]).point;
+        room = Math.min(room, Math.hypot(q[0] - w[0], q[1] - w[1]));
       }
     }
-    return best;
+    const r = Math.min(0.1 * Math.max(xmax - xmin, ymax - ymin), 0.5 * room);
+    if (!(r * this.view.scale >= 3)) { app.toast('Too close to the boundary for a hole there.'); return; }
+    const tri = [90, 210, 330].map((deg) => [w[0] + r * Math.cos(deg * Math.PI / 180), w[1] + r * Math.sin(deg * Math.PI / 180)]);
+    loops.push(tri);
+    if (!polygonWithHolesOk(loops)) { app.toast('No room for a hole there.'); return; }
+    app.pushUndo();
+    app.setPolygonLoops(loops);
+    app.hideToast();                    // e.g. the first click's "no way to add that vertex"
+  }
+
+  // is the world point w inside the drum (the polygon minus its holes)?
+  _insidePolygon(w) {
+    const loops = this._loops();
+    if (loops[0].length < 3 || !pointInPolygon(w, loops[0])) return false;
+    return !loops.slice(1).some((H) => pointInPolygon(w, H));
   }
 
   _editable() { return !this.app.state.locked && !this.app.state.busy; }
@@ -153,8 +192,10 @@ export class Plane2D {
     } else if (e.button === 0 && this._editable()) {
       const hit = this._hitTest(s);
       if (hit && (hit.type === 'vertex' || hit.type === 'edge')) {
-        this.drag = { ...base, type: hit.type, index: hit.index, hit,
-          orig: this.app.state.pts.map((p) => [...p]), startW: this.toWorld(...s), invalid: false };
+        // Shift: move the hole (on the polygon itself: everything)
+        const type = e.shiftKey && this.app.state.pts.length >= 3 ? 'loop-move' : hit.type;
+        this.drag = { ...base, type, index: hit.index, loop: hit.loop, hit,
+          orig: this._copyLoops(), startW: this.toWorld(...s), invalid: false };
         return;
       }
     }
@@ -191,10 +232,11 @@ export class Plane2D {
       return;
     }
 
-    if ((d.type === 'vertex' || d.type === 'edge') && d.moved) {
+    if ((d.type === 'vertex' || d.type === 'edge' || d.type === 'loop-move') && d.moved) {
       if (!d.undoPushed) { this.app.pushUndo(); d.undoPushed = true; }
       const w = this.toWorld(...s);
-      const cand = d.orig.map((p) => [...p]);
+      const loops = d.orig.map((L) => L.map((p) => [...p]));
+      const O = d.orig[d.loop], cand = loops[d.loop];
       const n = cand.length;
       if (d.type === 'vertex') {
         cand[d.index] = this.snap(w);
@@ -202,15 +244,21 @@ export class Plane2D {
       } else {
         const i = d.index, j = (d.index + 1) % n;
         let off = [w[0] - d.startW[0], w[1] - d.startW[1]];
-        const a = this.snap([d.orig[i][0] + off[0], d.orig[i][1] + off[1]]);
-        off = [a[0] - d.orig[i][0], a[1] - d.orig[i][1]];
-        cand[i] = [d.orig[i][0] + off[0], d.orig[i][1] + off[1]];
-        cand[j] = [d.orig[j][0] + off[0], d.orig[j][1] + off[1]];
-        d.ghostEdge = [cand[i], cand[j]];
+        const a = this.snap([O[i][0] + off[0], O[i][1] + off[1]]);
+        off = [a[0] - O[i][0], a[1] - O[i][1]];
+        if (d.type === 'edge') {
+          cand[i] = [O[i][0] + off[0], O[i][1] + off[1]];
+          cand[j] = [O[j][0] + off[0], O[j][1] + off[1]];
+          d.ghostEdge = [cand[i], cand[j]];
+        } else {                                 // move the hole, or all loops
+          for (const l of (d.loop === 0 ? loops.map((_, k) => k) : [d.loop])) {
+            loops[l] = d.orig[l].map((p) => [p[0] + off[0], p[1] + off[1]]);
+          }
+        }
       }
-      if (isSimple(cand)) {
+      if (polygonWithHolesOk(loops)) {
         d.invalid = false;
-        this.app.setPolygon(cand, { fromDrag: true });
+        this.app.setPolygonLoops(loops);
       } else {
         d.invalid = true;
       }
@@ -243,27 +291,41 @@ export class Plane2D {
     if (isClick && this.editor) {
       this.editor.onEmptyClick(s);
     } else if (isClick && app.state.mode === 'polygon') {
-      const hit = this._hitTest(s);
-      if (hit && hit.type === 'vertex') {
-        // clicking a vertex does nothing
-      } else if (hit && hit.type === 'edge') {
-        const pts = app.state.pts;
-        const q = this.snap(hit.point);
-        const cand = [...pts.slice(0, hit.index + 1), q, ...pts.slice(hit.index + 1)];
-        if (isSimple(cand)) { app.pushUndo(); app.setPolygon(cand); }
-        else app.toast('A vertex there would make the boundary cross itself.');
-      } else if (!hit) {
-        const q = this.snap(this.toWorld(...s));
-        const cand = insertVertex(app.state.pts, q);
-        if (cand) { app.pushUndo(); app.setPolygon(cand); }
-        else app.toast('No way to add that vertex without the boundary crossing itself.');
+      const now = performance.now(), pc = this._polyClick;
+      if (pc && pc.inside && now - pc.t < DOUBLE_MS && Math.hypot(s[0] - pc.s[0], s[1] - pc.s[1]) < DOUBLE_PX) {
+        // a double-click inside the polygon: take back what its first click did (it added
+        // a vertex there), then make a triangular hole
+        this._polyClick = null;
+        if (pc.changed) { app.state.undo.pop(); app.setPolygonLoops(pc.before); }
+        this._addTriangleHole(pc.s);
+      } else {
+        const hit = this._hitTest(s);
+        const before = this._copyLoops();
+        const inside = !hit && this._insidePolygon(this.toWorld(...s));
+        let changed = false;
+        if (hit && hit.type === 'vertex') {
+          // clicking a vertex does nothing
+        } else if (hit && hit.type === 'edge') {
+          const loops = this._copyLoops(), L = loops[hit.loop];
+          L.splice(hit.index + 1, 0, this.snap(hit.point));
+          if (polygonWithHolesOk(loops)) { app.pushUndo(); app.setPolygonLoops(loops); changed = true; }
+          else app.toast('A vertex there would make the boundary cross itself.');
+        } else if (!hit) {
+          const q = this.snap(this.toWorld(...s));
+          const holes = app.state.polyHoles;
+          const cand = insertVertex(app.state.pts, q, holes.length ? (c) => polygonWithHolesOk([c, ...holes]) : isSimple);
+          if (cand) { app.pushUndo(); app.setPolygon(cand); changed = true; }
+          else app.toast('No way to add that vertex without the boundary crossing itself (or a hole).');
+        }
+        this._polyClick = { t: now, s, before, changed, inside };
       }
     } else if (d.type === 'pan' && d.button === 2 && !d.moved && this._editable()) {
       const hit = this._hitTest(s);
       if (this.editor) this.editor.onRightClick(s);
-      else if (hit && hit.type === 'vertex') app.deleteVertex(hit.index);
-    } else if ((d.type === 'vertex' || d.type === 'edge') && d.invalid) {
-      app.toast('That move would make the boundary cross itself.');
+      else if (hit && hit.type === 'vertex') app.deleteVertex(hit.index, hit.loop);
+      else if (hit && hit.type === 'edge' && hit.loop > 0) app.deleteVertex(0, hit.loop, true);   // the whole hole
+    } else if ((d.type === 'vertex' || d.type === 'edge' || d.type === 'loop-move') && d.invalid) {
+      app.toast('That move would make the boundary cross itself (or a hole leave the polygon).');
     }
     this.fieldCache = this.fieldCache && this.fieldCache.panning ? null : this.fieldCache;
     this.hover = this._editable() ? this._hitTest(s) : null;
@@ -499,17 +561,19 @@ export class Plane2D {
     if (st.mode === 'freeform' && this.editor) { this.editor.drawShape(this.ctx, st.locked); return; }
     if (st.mode !== 'polygon') { this._drawLoops(this.app.displayLoops(), st.locked); return; }
     const ctx = this.ctx;
-    const pts = this.app.state.pts;
+    const loops = this._loops(), pts = loops[0];
     const n = pts.length;
     if (!n) return;
     const locked = this.app.state.locked;
     ctx.beginPath();
-    pts.forEach((p, i) => {
-      const q = this.toScreen(p[0], p[1]);
-      if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+    loops.forEach((L, l) => {
+      L.forEach((p, i) => {
+        const q = this.toScreen(p[0], p[1]);
+        if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+      });
+      if (l > 0 || n >= 3) ctx.closePath();
     });
-    if (n >= 3) ctx.closePath();
-    if (n >= 3 && !locked) { ctx.fillStyle = rgba(C.aqua, 0.07); ctx.fill(); }
+    if (n >= 3 && !locked) { ctx.fillStyle = rgba(C.aqua, 0.07); ctx.fill('evenodd'); }
     ctx.lineJoin = 'round';
     ctx.strokeStyle = locked ? C.white : C.aqua;
     ctx.lineWidth = locked ? 2.4 : 2;
@@ -526,11 +590,12 @@ export class Plane2D {
     if (editable && this.editor) {
       this.editor.drawOverlay(ctx);
     } else if (editable && app.state.mode === 'polygon') {
+      const loops = this._loops();
       // highlighted edge
       if (this.hover && this.hover.type === 'edge' && !d) {
-        const n = pts.length;
-        const a = this.toScreen(...pts[this.hover.index]);
-        const b = this.toScreen(...pts[(this.hover.index + 1) % n]);
+        const L = loops[this.hover.loop], n = L.length;
+        const a = this.toScreen(...L[this.hover.index]);
+        const b = this.toScreen(...L[(this.hover.index + 1) % n]);
         ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
         ctx.strokeStyle = rgba(C.aqua, 0.35); ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
         ctx.lineCap = 'butt';
@@ -540,7 +605,8 @@ export class Plane2D {
       // preview of where a click would add a vertex
       if (!this.hover && !d && this.mouseS && pts.length >= 1) {
         const q = this.snap(this.toWorld(...this.mouseS));
-        const cand = insertVertex(pts, q);
+        const holes = loops.slice(1);
+        const cand = insertVertex(pts, q, holes.length ? (c) => polygonWithHolesOk([c, ...holes]) : isSimple);
         const qs = this.toScreen(...q);
         if (cand) {
           const i = cand.findIndex((p) => p === q);
@@ -558,12 +624,12 @@ export class Plane2D {
         }
       }
       // vertices
-      pts.forEach((p, i) => {
+      loops.forEach((L, l) => L.forEach((p, i) => {
         const q = this.toScreen(p[0], p[1]);
-        const hot = (this.hover && this.hover.type === 'vertex' && this.hover.index === i && !d) ||
-                    (d && d.type === 'vertex' && d.index === i);
+        const hot = (this.hover && this.hover.type === 'vertex' && this.hover.loop === l && this.hover.index === i && !d) ||
+                    (d && d.type === 'vertex' && d.loop === l && d.index === i);
         this._dot(q, hot ? 6.5 : 5, C.bg, C.aqua, 2);
-      });
+      }));
       // rejected drag position
       if (d && d.invalid) {
         if (d.type === 'vertex' && d.ghost) this._dot(this.toScreen(...d.ghost), 6, rgba(C.pink, 0.25), C.pink, 2);
@@ -584,8 +650,13 @@ export class Plane2D {
       if (L) { label = L.text; at = L.at; }
     } else if (app.state.mode !== 'polygon') {
       // nothing to label
-    } else if (editable && d && d.type === 'vertex' && !d.invalid) { label = this.fmtPoint(pts[d.index]); at = this.toScreen(...pts[d.index]); }
-    else if (editable && this.hover && this.hover.type === 'vertex' && !d) { label = this.fmtPoint(pts[this.hover.index]); at = this.toScreen(...pts[this.hover.index]); }
+    } else if (editable && d && d.type === 'vertex' && !d.invalid) {
+      const p = this._loops()[d.loop][d.index];
+      label = this.fmtPoint(p); at = this.toScreen(...p);
+    } else if (editable && this.hover && this.hover.type === 'vertex' && !d) {
+      const p = this._loops()[this.hover.loop][this.hover.index];
+      label = this.fmtPoint(p); at = this.toScreen(...p);
+    }
     if (label) {
       ctx.font = '12px -apple-system, "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';

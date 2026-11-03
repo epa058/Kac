@@ -90,14 +90,16 @@ export function isSimple(pts) {
 // between the last and the first vertex (continuing the click sequence); if
 // that self-intersects, insert it into the edge that keeps the polygon simple
 // with the smallest increase in perimeter. Returns the new list or null.
-export function insertVertex(pts, q) {
+// ok(candidate) decides what is allowed (default: a simple polygon; with holes, also
+// clear of them).
+export function insertVertex(pts, q, ok = isSimple) {
   const n = pts.length;
   if (n < 3) {
     const cand = [...pts, q];
-    return isSimple(cand) ? cand : null;
+    return ok(cand) ? cand : null;
   }
   const appended = [...pts, q];
-  if (isSimple(appended)) return appended;
+  if (ok(appended)) return appended;
   let best = null, bestCost = Infinity;
   for (let i = 0; i < n; i++) {
     const a = pts[i], b = pts[(i + 1) % n];
@@ -105,7 +107,7 @@ export function insertVertex(pts, q) {
                  Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (cost >= bestCost) continue;
     const cand = [...pts.slice(0, i + 1), q, ...pts.slice(i + 1)];
-    if (isSimple(cand)) { best = cand; bestCost = cost; }
+    if (ok(cand)) { best = cand; bestCost = cost; }
   }
   return best;
 }
@@ -151,4 +153,43 @@ export function formatTick(v, step) {
   if (a >= 1e6 || a < 1e-4) return v.toExponential(Math.max(0, Math.round(-Math.log10(a / Math.abs(v)))));
   const dec = Math.max(0, -Math.floor(Math.log10(a) + 1e-9));
   return v.toFixed(dec);
+}
+
+// A polygon with holes, loops = [outer, hole, hole, ...]: every loop simple, no two loops
+// touching, and every hole inside the outer polygon and outside the other holes. With no
+// holes this is isSimple(outer).
+export function polygonWithHolesOk(loops) {
+  const [P, ...H] = loops;
+  if (!isSimple(P)) return false;
+  if (!H.length) return true;
+  if (P.length < 3) return false;
+  for (const h of H) if (h.length < 3 || !isSimple(h)) return false;
+  const s = scaleOf(P), eps = 1e-12 * s * s;
+  for (let a = 0; a < loops.length; a++) {
+    for (let b = a + 1; b < loops.length; b++) {
+      const A = loops[a], B = loops[b];
+      for (let i = 0; i < A.length; i++) {
+        const p1 = A[i], p2 = A[(i + 1) % A.length];
+        for (let j = 0; j < B.length; j++) {
+          if (segmentsIntersect(p1, p2, B[j], B[(j + 1) % B.length], eps)) return false;
+        }
+      }
+    }
+  }
+  for (let k = 0; k < H.length; k++) {
+    if (!pointInPolygon(H[k][0], P)) return false;
+    for (let j = 0; j < H.length; j++) if (j !== k && pointInPolygon(H[k][0], H[j])) return false;
+  }
+  return true;
+}
+
+// Area and perimeter of a polygon with holes.
+export function loopsMeasure(loops) {
+  let area = 0, perim = 0;
+  loops.forEach((L, k) => {
+    if (L.length < 3) return;
+    area += (k === 0 ? 1 : -1) * Math.abs(signedArea(L));
+    perim += perimeter(L);
+  });
+  return { area, perim };
 }

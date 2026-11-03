@@ -77,6 +77,10 @@ Polygon mode:
 - **Click an edge** to insert a vertex on it, **drag** a vertex or an edge to move it,
   **right-click** a vertex (or hover and press Delete) to remove it. Changes that would
   make the boundary self-intersect are refused.
+- **Double-click** inside the polygon to make a triangular hole (circumradius a tenth of
+  the polygon's size, or less near an edge). Holes are edited like the polygon; right-click
+  a hole's edge to delete the hole. **Shift-drag** moves a hole, or on the polygon, the whole
+  drum. A polygon without holes is sent to the solver exactly as before.
 - **Drag** empty space to pan, **scroll** to zoom. Snap rounds vertices to the minor grid.
   Ctrl+Z / Ctrl+Y undo and redo.
 - **Continue** meshes the polygon and computes the requested number of modes. The list

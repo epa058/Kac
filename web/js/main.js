@@ -1,7 +1,7 @@
 // Application state and UI wiring.
 
 import { Plane2D } from './view2d.js';
-import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick } from './geometry.js';
+import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick, polygonWithHolesOk, loopsMeasure } from './geometry.js';
 import { FreeformEditor, FREEFORM_PRESETS, cloneLoops, validateLoops, measureLoops, domainSpec } from './freeform.js';
 import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_PRESETS, fmtNum } from './formula.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
@@ -34,7 +34,7 @@ const state = {
   views: {},                       // the 2D view of each mode
   ff: { loops: FREEFORM_PRESETS.disk() }, ffVersion: 0,
   fx: { text: '1' }, fxCompiled: null, fxSample: null, fxError: null, fxHover: null,
-  pts: [], undo: null, redo: null, snap: false,
+  pts: [], polyHoles: [], undo: null, redo: null, snap: false,     // polygon mode: the polygon and its holes
   locked: false, busy: false, view3d: false,
   sol: null, modeData: null,
   playing: false, t: 0, speed: 1, tMax: 10, tDrag: false,
@@ -49,6 +49,8 @@ const state = {
   // best-fit polygon to the same data (assumes a polygon)
   fit: null, fitShow: true,
 };
+// set before a change that replaces the drum, so that the 3D camera is refitted to it
+let refit3d = false;
 const lambdaValue = () => state.lambdaRef * Math.pow(10, state.lambdaExp);
 const ampValue = () => Math.pow(10, state.ampExp);
 const nice1 = (x) => { const p = Math.pow(10, Math.floor(Math.log10(x))); return Math.round(x / p) * p; };
@@ -61,12 +63,12 @@ const app = {
   snapshot() {
     if (state.mode === 'freeform') return cloneLoops(state.ff.loops);
     if (state.mode === 'formula') return state.fx.text;
-    return state.pts.map((p) => [...p]);
+    return polyLoops().map((L) => L.map((p) => [...p]));
   },
   restore(snap) {
     if (state.mode === 'freeform') app.setFreeform(snap);
     else if (state.mode === 'formula') app.setFormula(snap);
-    else app.setPolygon(snap);
+    else app.setPolygonLoops(snap);
   },
   pushUndo() {
     state.undo.push(app.snapshot());
@@ -75,11 +77,18 @@ const app = {
     refreshButtons();
   },
   dropUndo() { state.undo.pop(); refreshButtons(); },
-  setPolygon(pts) {
+  setPolygon(pts) {                 // the outer polygon; the holes stay
     state.pts = pts;
     state.polyVersion++;
     onPolygonChanged();
   },
+  setPolygonLoops(loops) {          // [polygon, hole, hole, ...]
+    state.pts = loops[0];
+    state.polyHoles = loops.slice(1);
+    state.polyVersion++;
+    onPolygonChanged();
+  },
+  polyLoops: () => polyLoops(),
   setFreeform(loops) {
     state.ff = { loops };
     state.ffVersion++;
@@ -105,12 +114,21 @@ const app = {
   },
   onGraphHover(x) { state.fxHover = x; drawFxPreview(); },
   onBrushWidth(w) { updateBrushLabel(w); },
-  deleteVertex(i) {
-    const cand = state.pts.filter((_, k) => k !== i);
-    if (cand.length >= 3 && !isSimple(cand)) { app.toast('Deleting that vertex would make the boundary cross itself.'); return; }
+  // delete vertex i of loop `loop` (0: the polygon; k: hole k), or the whole hole if it
+  // would have fewer than 3 vertices (or whole = true)
+  deleteVertex(i, loop = 0, whole = false) {
+    const loops = polyLoops().map((L) => L.map((p) => [...p]));
+    if (loop > 0 && (whole || loops[loop].length <= 3)) loops.splice(loop, 1);
+    else loops[loop] = loops[loop].filter((_, k) => k !== i);
+    if (loops[0].length < 3 && loops.length > 1) { app.toast('A polygon with holes needs at least 3 vertices: delete the holes first.'); return; }
+    if (loops[0].length >= 3 && !polygonWithHolesOk(loops)) {
+      app.toast('Deleting that vertex would make the boundary cross itself (or a hole leave the polygon).');
+      return;
+    }
     app.pushUndo();
-    app.setPolygon(cand);
+    app.setPolygonLoops(loops);
   },
+  hideToast() { $('toast').classList.add('hidden'); clearTimeout(toastTimer); },
   toast(msg, isError = false) {
     const el = $('toast');
     el.textContent = msg;
@@ -174,6 +192,7 @@ $('fxPreset').onchange = (e) => {
   e.target.value = '';
   if (t === undefined || state.locked) return;
   app.pushUndo();
+  refit3d = true;
   app.setFormula(t);
 };
 
@@ -185,9 +204,10 @@ $('ffPreset').onchange = (e) => {
   let loops;
   if (v === 'polygon') {
     if (state.pts.length < 3 || !isSimple(state.pts)) { app.toast('Draw a polygon in the Polygon mode first.'); return; }
-    loops = [{ pts: state.pts.map((p) => [...p]), corner: state.pts.map(() => true) }];
+    loops = polyLoops().map((L) => ({ pts: L.map((p) => [...p]), corner: L.map(() => true) }));
   } else loops = FREEFORM_PRESETS[v]();
   app.pushUndo();
+  refit3d = true;
   app.setFreeform(loops);
   plane.fitTo(ffEditor.fine()[0].pts, 0.45);
 };
@@ -213,6 +233,7 @@ function setMode(m) {
   $('btnClear').title = m === 'polygon' ? 'Remove all vertices' : m === 'freeform' ? 'Back to the unit disk' : 'Back to f(x) = 1, the unit disk';
   state.polyVersion++;
   updateStage();
+  refit3d = true;
   onPolygonChanged();
   if (m === 'formula') { autoGrow($('fxInput')); drawFxPreview(); }
 }
@@ -236,20 +257,24 @@ function layoutGraph() {
 
 // the drum as the solver takes it
 function domainRequest() {
-  if (state.mode === 'polygon') return { vertices: state.pts.map((p) => [...p]) };
+  if (state.mode === 'polygon') {
+    if (!state.polyHoles.length) return { vertices: state.pts.map((p) => [...p]) };     // exactly as before
+    const loops = polyLoops();
+    return { domain: { loops: loops.map((L) => L.map((p) => [...p])), corners: loops.map((L) => L.map(() => 1)) } };
+  }
   if (state.mode === 'freeform') return { domain: domainSpec(state.ff.loops) };
   const s = state.fxSample;
   return { domain: { loops: [s.pts], corners: [s.corner.map((c) => (c ? 1 : 0))] } };
 }
 // the drum as the 3D view shows it while it is edited
 function displayDomain() {
-  if (state.mode === 'polygon') return { loops: state.pts.length >= 3 ? [state.pts] : [], open: state.pts.length === 2 ? state.pts : null, dots: state.pts };
+  if (state.mode === 'polygon') return { loops: state.pts.length >= 3 ? polyLoops() : [], open: state.pts.length === 2 ? state.pts : null, dots: polyLoops().flat() };
   if (state.mode === 'freeform') return { loops: ffEditor.fine().map((F) => F.pts), dots: state.ff.loops.flatMap((L) => L.pts) };
   return { loops: state.fxSample && state.fxSample.pts ? [state.fxSample.pts] : [], dots: [] };
 }
 let ffValid = { version: -1, error: null };
 function domainError() {
-  if (state.mode === 'polygon') return state.pts.length >= 3 && isSimple(state.pts) ? null : 'not a polygon';
+  if (state.mode === 'polygon') return state.pts.length >= 3 && polygonWithHolesOk(polyLoops()) ? null : 'not a polygon';
   if (state.mode === 'freeform') {
     if (ffValid.version !== state.ffVersion) ffValid = { version: state.ffVersion, error: validateLoops(state.ff.loops) };
     return ffValid.error;
@@ -276,6 +301,8 @@ async function getScene3D() {
 }
 
 // ------------------------------------------------------------------ polygon
+function polyLoops() { return [state.pts, ...state.polyHoles]; }
+
 function onPolygonChanged() {
   const pts = state.pts, n = pts.length;
   let info;
@@ -292,11 +319,23 @@ function onPolygonChanged() {
       (s.corner.some(Boolean) ? ` · corners: ${s.corner.filter(Boolean).length}` : '') : '';
   } else if (n === 0) info = 'No vertices yet. Click on the plane to add some.';
   else if (n < 3) info = `vertices: ${n} · add ${3 - n} more`;
-  else info = `vertices: ${n} · area: ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter: ${fmt(perimeter(pts), 4)}`;
+  else if (state.polyHoles.length) {
+    const ms = loopsMeasure(polyLoops());
+    info = `vertices: ${polyLoops().reduce((a, L) => a + L.length, 0)} · holes: ${state.polyHoles.length} · ` +
+      `area: ${fmt(ms.area, 4)} · perimeter: ${fmt(ms.perim, 4)}`;
+  } else info = `vertices: ${n} · area: ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter: ${fmt(perimeter(pts), 4)}`;
   $('polyInfo').textContent = info;
   refreshButtons();
   plane.dirty = true;
-  if (state.view3d && scene3d) { scene3d.setDomain(displayDomain()); scene3dPolyVersion = state.polyVersion; }
+  if (state.view3d && scene3d) {
+    scene3d.setDomain(displayDomain());
+    // refit the camera when the drum was replaced (mode, preset, clear) or its size
+    // changed a lot; ordinary edits keep the view
+    const f = scene3d.fittedD;
+    if (refit3d || !f || scene3d.D > 1.8 * f || scene3d.D < f / 1.8) scene3d.fitCamera();
+    scene3dPolyVersion = state.polyVersion;
+  }
+  refit3d = false;
 }
 
 function refreshButtons() {
@@ -334,9 +373,10 @@ $('btnUndo').onclick = undo;
 $('btnRedo').onclick = redo;
 $('btnClear').onclick = () => {
   app.pushUndo();
+  refit3d = true;
   if (state.mode === 'freeform') { app.setFreeform(FREEFORM_PRESETS.disk()); plane.fitTo(ffEditor.fine()[0].pts, 0.45); }
   else if (state.mode === 'formula') app.setFormula('1');
-  else app.setPolygon([]);
+  else app.setPolygonLoops([[]]);
 };
 $('snap').onchange = (e) => { state.snap = e.target.checked; plane.dirty = true; };
 $('preset').onchange = (e) => {
@@ -344,7 +384,8 @@ $('preset').onchange = (e) => {
   e.target.value = '';
   if (!p || state.locked) return;
   app.pushUndo();
-  app.setPolygon(p.map((q) => [...q]));
+  refit3d = true;
+  app.setPolygonLoops([p.map((q) => [...q])]);
   plane.fitTo(state.pts);
 };
 
@@ -1221,7 +1262,7 @@ window.addEventListener('keydown', (e) => {
   else if (state.modeData && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) { e.preventDefault(); selectMode(state.modeData.j - 1); }
   else if (state.modeData && e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.hover && plane.hover.type === 'vertex') {
-    e.preventDefault(); app.deleteVertex(plane.hover.index); plane.hover = null;
+    e.preventDefault(); app.deleteVertex(plane.hover.index, plane.hover.loop || 0); plane.hover = null;
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.editor && plane.hover && plane.hover.type === 'handle') {
     e.preventDefault(); plane.editor.deleteHandle(plane.hover); plane.hover = null;
   }

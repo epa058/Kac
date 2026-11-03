@@ -267,6 +267,7 @@ export class Scene3D {
   }
 
   fitCamera() {
+    this.fittedD = this.D;             // the size the camera was last fitted to (main.js)
     const b = this.bounds;
     const cx = (b.xmin + b.xmax) / 2, cy = (b.ymin + b.ymax) / 2;
     const D = this.D;
