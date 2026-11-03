@@ -171,7 +171,8 @@ function drawFxPreview() {
   drawDrumPreview($('fxPreview'), state.fxSample, state.fxHover, state.fxCompiled && state.fxCompiled.f);
 }
 function updateBrushLabel(w) {
-  $('fxBrush').innerHTML = `<b>Drag the curve</b> to add a bump of width w = ${fmtNum(w)} (scroll to change w; hold Shift for a spike).`;
+  $('fxBrush').innerHTML = `<b>Drag the curve</b> to add a handle: a bump of width w = ${fmtNum(w)} (scroll to change w; hold Shift for a spike). ` +
+    '<b>Drag a handle</b> to move it; right-click to remove it.';
 }
 function autoGrow(el) {
   el.style.height = 'auto';

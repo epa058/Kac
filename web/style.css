@@ -106,7 +106,6 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .fx-warn { margin-top: 5px; line-height: 1.35; }
 .fx-brush { margin-top: 6px; line-height: 1.4; }
 .fx-brush b { color: var(--ink); font-weight: 600; }
-.mode-hint { margin-top: 6px; line-height: 1.4; }
 #fxPreviewCard { top: 14px; right: 14px; width: 262px; padding: 12px 12px 10px; }
 #fxPreviewCard .title { font-weight: 650; font-size: 14px; }
 #fxPreview { display: block; width: 236px; height: 236px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }

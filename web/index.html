@@ -95,7 +95,6 @@
         </select>
       </div>
       <div id="polyInfo" class="muted small">No vertices yet.</div>
-      <div class="small muted mode-hint hidden" data-for-mode="freeform">Drag the boundary to bend it, click it to add a corner; double-click inside to make a hole.</div>
     </section>
 
     <section>
@@ -148,8 +147,11 @@
       <ul>
         <li>Type the radius <i>r = f(x)</i> at each angle <i>x</i> in [0, 2π]. The graph shows f, and the box on the right shows the drum.</li>
         <li>Allowed: + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, sin, cos, tan, exp, ln, sqrt, abs, min, max, mod, floor, …, and piecewise definitions as in Desmos: <span class="mono">{x &lt; pi: 1, 0.6}</span>.</li>
-        <li><b>Drag the graph</b> to change it: a term <span class="mono">a·bump(x, c, w)</span> is added at the point you drag (with <b>Shift</b>, a sharp <span class="mono">spike</span>) and the formula updates with it. <b>Scroll</b> to change the width w. Dragging the same place again adjusts the same term.</li>
-        <li>Kinks and jumps of f become corners of the drum (marked on the graph); a jump makes the boundary run along the ray.</li>
+        <li>Every <span class="mono">a·bump(x, c, w)</span> or <span class="mono">a·spike(x, c, w)</span> term of f is shown as a handle on the graph at (c, f(c)): a ring for a bump, a diamond for a spike.</li>
+        <li><b>Drag a handle</b> up and down to change its height, and sideways to move it. The formula updates with it.</li>
+        <li><b>Drag anywhere else on the curve</b> to make a new handle there: a smooth bump (with <b>Shift</b>, a sharp spike, the formula's version of a corner).</li>
+        <li><b>Right-click</b> a handle to remove its term. <b>Scroll</b> over a handle to change that term's width w; scroll anywhere else to set the width of new handles.</li>
+        <li>Kinks and jumps of f become corners of the drum (marked on the graph).</li>
       </ul>
       <div class="help-sub">Everywhere</div>
       <ul>

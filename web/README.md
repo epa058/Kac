@@ -53,10 +53,15 @@ its own undo history.
   - Formulas may use + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, the usual
     functions (sin … atan, exp, ln, sqrt, abs, min, max, mod, floor, …), and piecewise
     definitions `{x < pi: 1, 0.6}`.
-  - **Dragging the graph** adds a term `a·bump(x, c, w)` there, with
-    `bump(x, c, w) = exp((cos(x − c) − 1)/w²)`, and the formula updates with it. With
-    Shift held, the term is `spike(x, c, w)` instead, a sharp spike. The scroll wheel sets
-    the width w, and dragging the same place again changes the same term.
+  - Every top-level term `a·bump(x, c, w)` or `a·spike(x, c, w)` of f is a handle on the
+    graph at (c, f(c)), with `bump(x, c, w) = exp((cos(x − c) − 1)/w²)` and
+    `spike(x, c, w) = max(0, 1 − |x − c|/w)` (distance round the circle).
+    - Dragging a handle moves c sideways and sets a so that the curve passes through the
+      pointer; the formula text is rewritten for that term only.
+    - Dragging the curve anywhere else adds a new term there and drags its handle (a bump;
+      with Shift, a spike).
+    - Right-click a handle to remove its term. The scroll wheel over a handle sets that
+      term's width; elsewhere it sets the width of new terms.
   - Kinks and jumps of f become corners of the drum. A jump makes the boundary run along
     the ray.
   - If f is zero or negative somewhere, the drum uses r = f − min f + 1, whose smallest

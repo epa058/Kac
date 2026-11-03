@@ -159,11 +159,13 @@ class Parser {
       if (t.value in CONSTS) return { k: 'num', v: CONSTS[t.value] };
       if (VARS.has(t.value)) return { k: 'var' };
       const [arity] = FUNCS[t.value];
-      let args;
+      let args, spans = null;
       if (this.isOp('(')) {
         this.next();
-        args = [this.sum()];
-        while (this.isOp(',')) { this.next(); args.push(this.sum()); }
+        const arg = () => { const a = this.peek().start; const e = this.sum(); spans.push([a, this.t[this.i - 1].end]); return e; };
+        spans = [];
+        args = [arg()];
+        while (this.isOp(',')) { this.next(); args.push(arg()); }
         this.expect(')');
       } else {
         // sin x, sin 2x: the argument is the following product of numbers and variables
@@ -173,7 +175,7 @@ class Parser {
         args = [a];
       }
       if (arity > 0 && args.length !== arity) throw new FormulaError(`${t.value} takes ${arity} argument${arity > 1 ? 's' : ''}`, t.start);
-      return { k: 'call', f: t.value, args };
+      return { k: 'call', f: t.value, args, spans };
     }
     if (t.type === 'op' && t.value === '(') { const e = this.sum(); this.expect(')'); return e; }
     if (t.type === 'op' && t.value === '|') {
@@ -300,7 +302,8 @@ function brushTerm(term) {
   if (!call || (call.f !== 'bump' && call.f !== 'spike') || call.args[0].k !== 'var') return null;
   const c = constValue(call.args[1]), w = constValue(call.args[2]);
   if (c === null || w === null || !(w > 0)) return null;
-  return { kind: call.f, a, c, w, start: term.start, end: term.end, first: !!term.first };
+  const src = (k) => (call.spans ? term.text.slice(call.spans[k][0] - term.start, call.spans[k][1] - term.start) : null);
+  return { kind: call.f, a, c, w, start: term.start, end: term.end, first: !!term.first, cSrc: src(1), wSrc: src(2) };
 }
 
 // Parse a formula. Returns {f, terms, brushes, breaks} or throws FormulaError.
@@ -309,6 +312,7 @@ export function compileFormula(src) {
   const p = new Parser(src);
   const { node, terms } = p.top();
   const f = compileNode(node);
+  for (const t of terms) t.text = src.slice(t.start, t.end);
   return {
     src, f, terms,
     brushes: terms.map(brushTerm),
@@ -454,9 +458,13 @@ export const FORMULA_PRESETS = {
 };
 
 // ------------------------------------------------------------ graph view
-// A Desmos-like plot of y = f(x) on [0, 2pi]. Dragging the curve at x = c adds a bump
-// a*bump(x, c, w) (with Shift: a spike) whose height a follows the mouse; dragging again at
-// the same place with the same width changes that bump. The scroll wheel sets the width w.
+// A Desmos-like plot of y = f(x) on [0, 2pi], edited like the freeform drums:
+//   every top-level term a*bump(x, c, w) or a*spike(x, c, w) of f is a handle on the graph
+//   at (c, f(c)); dragging it moves c sideways and sets a so that the curve passes through
+//   the pointer; right-click removes the term; the scroll wheel over it sets its width w
+//   dragging the curve elsewhere adds a new term there (a bump; with Shift, a spike) and
+//   drags its handle; the scroll wheel elsewhere sets the width of new terms
+// The formula text is rewritten with every change (only the term concerned).
 export class FormulaGraph {
   constructor(canvas, app) {
     this.canvas = canvas;
@@ -474,7 +482,7 @@ export class FormulaGraph {
     canvas.addEventListener('pointermove', (e) => this._move(e));
     canvas.addEventListener('pointerup', (e) => this._up(e));
     canvas.addEventListener('pointercancel', () => { this.drag = null; this.dirty = true; });
-    canvas.addEventListener('pointerleave', () => { if (!this.drag) { this.mouse = null; this.dirty = true; this.app.onGraphHover(null); } });
+    canvas.addEventListener('pointerleave', () => { if (!this.drag) { this.mouse = null; this.hoverHandle = null; this.dirty = true; this.app.onGraphHover(null); } });
     canvas.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => { if (e.key === 'Shift') { this.shift = true; this.dirty = true; } });
@@ -533,27 +541,43 @@ export class FormulaGraph {
     return Math.abs(this.sy(y) - s[1]) <= 10 ? { x: xc, y } : null;
   }
 
+  // the handle (a bump or spike term of f, drawn at (c, f(c))) under the cursor
+  _handleAt(s) {
+    const cf = this.app.state.fxCompiled;
+    if (!cf) return null;
+    let best = null, bestD = 10;
+    cf.brushes.forEach((b, k) => {
+      if (!b) return;
+      const y = cf.f(b.c);
+      if (!Number.isFinite(y)) return;
+      const d = Math.hypot(this.sx(b.c) - s[0], this.sy(y) - s[1]);
+      if (d < bestD) { bestD = d; best = { k, b, y }; }
+    });
+    return best;
+  }
+
+  // Start dragging the handle of `term`, or of a new term (term null) at the pointer. base
+  // is f without that term, so that the term's height can make the curve pass through the
+  // pointer: f(c) = base(c) + a, since bump and spike are 1 at their centre.
+  _startDrag(s, kind, term, w) {
+    const cf = this.app.state.fxCompiled, f0 = cf.f, g = FUNCS[kind][1];
+    const base = term ? (x) => f0(x) - term.a * g(x, term.c, term.w) : f0;
+    const c0 = term ? term.c : Math.min(TAU, Math.max(0, this.wx(s[0])));
+    this.drag = { kind, w, base, src: cf.src, term, c0, c: c0, a: term ? term.a : 0, startS: s, moved: false };
+    this.app.pushUndo();
+    this.dirty = true;
+  }
+
   _down(e) {
     const s = this._local(e);
     this.canvas.setPointerCapture(e.pointerId);
     this.mouse = s;
-    if (e.button !== 0 || !this._editable()) return;
-    const hit = this._nearCurve(s);
-    if (!hit) return;
-    const st = this.app.state, cf = st.fxCompiled;
-    const kind = e.shiftKey ? 'spike' : 'bump';
-    // the same brush at (nearly) the same place: change that term instead of adding one
-    let k = cf.brushes.findIndex((b) => b && b.kind === kind && Math.abs(b.w - this.width) <= 0.01 * this.width &&
-                                        Math.abs(wrapPi(b.c - hit.x)) <= 0.25 * b.w);
-    const term = k >= 0 ? cf.brushes[k] : null;
-    const c = term ? term.c : hit.x;
-    const g = FUNCS[kind][1];
-    const fOld = cf.f(c);
-    // f without the term being changed, at x = c
-    const base = fOld - (term ? term.a * g(c, term.c, term.w) : 0);
-    this.drag = { kind, c, w: term ? term.w : this.width, base, src: cf.src, term, startY: s[1], moved: false, a: term ? term.a : 0 };
-    this.app.pushUndo();
-    this.dirty = true;
+    if (!this._editable()) return;
+    const h = this._handleAt(s);
+    if (e.button === 2) { if (h) this._removeTerm(h.b); return; }
+    if (e.button !== 0) return;
+    if (h) { this._startDrag(s, h.b.kind, h.b, h.b.w); return; }
+    if (this._nearCurve(s)) this._startDrag(s, e.shiftKey ? 'spike' : 'bump', null, this.width);
   }
 
   _move(e) {
@@ -561,18 +585,27 @@ export class FormulaGraph {
     this.mouse = s;
     const d = this.drag;
     if (d) {
-      if (!d.moved && Math.abs(s[1] - d.startY) < 3) return;
+      if (!d.moved && Math.hypot(s[0] - d.startS[0], s[1] - d.startS[1]) < 3) return;
       d.moved = true;
       const r = this.rect();
-      // keep the pointer's height within the plot (it extends as the curve grows)
+      // sideways the handle moves the term (within 4 px it stays where it was, and keeps
+      // its position as written); up and down it sets the height
+      let c = Math.min(TAU, Math.max(0, this.wx(s[0])));
+      d.cKept = Math.abs(this.sx(c) - this.sx(d.c0)) < 4;
+      if (d.cKept) c = d.c0;
+      d.c = c;
+      // the vertical range stays fixed while dragging (it is refitted on release): if it grew
+      // under a still pointer, the pointer would map to ever larger values and run away
       const y = this.wy(Math.min(r.y1 + 40, Math.max(r.y0 - 40, s[1])));
-      d.a = y - d.base;
+      d.a = y - d.base(c);
       this.app.setFormula(this._withTerm(d), { fromDrag: true });
-      this.fitRange(true);
       this.app.onGraphHover(d.c);
+      this.canvas.style.cursor = 'grabbing';
     } else {
-      const hit = this._editable() ? this._nearCurve(s) : null;
-      this.canvas.style.cursor = !this._editable() ? 'default' : hit ? 'ns-resize' : 'crosshair';
+      const ed = this._editable();
+      this.hoverHandle = ed ? this._handleAt(s) : null;
+      const curve = ed && !this.hoverHandle ? this._nearCurve(s) : null;
+      this.canvas.style.cursor = !ed ? 'default' : this.hoverHandle ? 'grab' : curve ? 'pointer' : 'crosshair';
       const x = this.wx(s[0]);
       this.app.onGraphHover(x >= 0 && x <= TAU ? x : null);
     }
@@ -585,7 +618,20 @@ export class FormulaGraph {
     if (d) {
       if (!d.moved) this.app.dropUndo();      // a click without a drag changes nothing
       this.fitRange();
+      if (this.mouse) this.hoverHandle = this._handleAt(this.mouse);
     }
+    this.dirty = true;
+  }
+
+  // right-click on a handle: the formula without that term
+  _removeTerm(b) {
+    const src = this.app.state.fxCompiled.src;
+    let left = src.slice(0, b.start).replace(/\s+$/, ''), right = src.slice(b.end);
+    if (b.first) right = right.replace(/^\s*\+\s*/, '').replace(/^\s+/, '');   // the next term comes first now
+    const text = (left + right).trim() || '1';
+    this.app.pushUndo();
+    this.app.setFormula(text);
+    this.hoverHandle = null;
     this.dirty = true;
   }
 
@@ -593,21 +639,37 @@ export class FormulaGraph {
     e.preventDefault();
     if (this.drag) return;
     const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-    this.width = Math.min(2.5, Math.max(0.03, this.width * Math.exp(-dy * 0.0015)));
+    const k = Math.exp(-dy * 0.0015);
+    const h = this._editable() ? this._handleAt(this._local(e)) : null;
+    if (h) {
+      // over a handle: that term's width (its height and centre stay, and so does f(c))
+      const b = h.b;
+      if (!this.wheelBurst) this.app.pushUndo();          // one undo step per burst of scrolling
+      clearTimeout(this.wheelBurst);
+      this.wheelBurst = setTimeout(() => { this.wheelBurst = null; }, 700);
+      const w = Math.min(2.5, Math.max(0.03, b.w * k));
+      this.app.setFormula(this._withTerm({ kind: b.kind, w, c: b.c, a: b.a, term: b, src: this.app.state.fxCompiled.src, cKept: true }), { fromDrag: true });
+      this.hoverHandle = this._handleAt(this._local(e));
+      this.dirty = true;
+      return;
+    }
+    this.width = Math.min(2.5, Math.max(0.03, this.width * k));
     this.app.onBrushWidth(this.width);
     this.dirty = true;
   }
 
-  // the formula with the dragged term set to height d.a
+  // the formula with the term (d.term, or a new one) set to d.a * kind(x, d.c, d.w); an
+  // unchanged centre or width keeps its text as written (pi/2 stays pi/2)
   _withTerm(d) {
-    const src = d.src;
-    const body = `${fmtNum(Math.abs(d.a))}${d.kind}(x, ${fmtNum(d.c)}, ${fmtNum(d.w)})`;
-    if (d.term) {
-      const t = d.term;
+    const t = d.term;
+    const cTxt = t && d.cKept && t.cSrc ? t.cSrc.trim() : fmtNum(d.c);
+    const wTxt = t && t.wSrc && d.w === t.w ? t.wSrc.trim() : fmtNum(d.w);
+    const body = `${fmtNum(Math.abs(d.a))}${d.kind}(x, ${cTxt}, ${wTxt})`;
+    if (t) {
       const text = t.first ? `${d.a < 0 ? '-' : ''}${body}` : `${d.a < 0 ? '-' : '+'} ${body}`;
-      return src.slice(0, t.start) + text + src.slice(t.end);
+      return d.src.slice(0, t.start) + text + d.src.slice(t.end);
     }
-    return `${src.replace(/\s+$/, '')} ${d.a < 0 ? '-' : '+'} ${body}`;
+    return `${d.src.replace(/\s+$/, '')} ${d.a < 0 ? '-' : '+'} ${body}`;
   }
 
   draw() {
@@ -649,13 +711,15 @@ export class FormulaGraph {
     ctx.textAlign = 'right'; ctx.fillText('x', r.x1, Math.min(r.y1, Math.max(r.y0, oy)) - 6);
 
     const cf = st.fxCompiled, smp = st.fxSample;
-    // brush preview: the band of width w around the cursor, where a drag would act
-    const near = this.mouse && !this.drag && this._editable() ? this._nearCurve(this.mouse) : null;
+    // brush preview: the band of width w of the term being dragged or hovered, or of the
+    // new term a drag on the curve would make
     const d = this.drag;
-    const bc = d ? d.c : near ? near.x : null;
+    const hh = !d && this._editable() && this.mouse ? this._handleAt(this.mouse) : null;
+    const near = this.mouse && !d && !hh && this._editable() ? this._nearCurve(this.mouse) : null;
+    const bc = d ? d.c : hh ? hh.b.c : near ? near.x : null;
     if (bc !== null && cf) {
-      const kind = d ? d.kind : this.shift ? 'spike' : 'bump';
-      const w = d ? d.w : this.width;
+      const kind = d ? d.kind : hh ? hh.b.kind : this.shift ? 'spike' : 'bump';
+      const w = d ? d.w : hh ? hh.b.w : this.width;
       const g = FUNCS[kind][1];
       ctx.beginPath();
       for (let i = 0; i <= 400; i++) {
@@ -710,7 +774,25 @@ export class FormulaGraph {
       ctx.restore();
       // corners of the drum (kinks and jumps of f), on the radius used
       if (!smp.error && smp.corner) {
-        smp.corner.forEach((c, i) => { if (c) this._dot(ctx, [this.sx(smp.xs[i]), this.sy(smp.r[i])], 3.2, C.bg, C.aqua); });
+        smp.corner.forEach((c, i) => { if (c) this._dot(ctx, [this.sx(smp.xs[i]), this.sy(smp.r[i])], 2.6, C.aqua, null); });
+      }
+      // the handles: a ring for each bump term, a diamond for each spike term
+      if (!st.locked) {
+        cf.brushes.forEach((b, k) => {
+          if (!b) return;
+          const y = cf.f(b.c);
+          if (!Number.isFinite(y)) return;
+          const q = [this.sx(b.c), this.sy(y)];
+          const hot = (hh && hh.k === k) || (d && Math.abs(b.c - d.c) < 1e-9 && b.kind === d.kind);
+          const rad = hot ? 7 : 5.5;
+          if (b.kind === 'spike') {
+            ctx.beginPath();
+            ctx.moveTo(q[0], q[1] - rad - 0.5); ctx.lineTo(q[0] + rad + 0.5, q[1]); ctx.lineTo(q[0], q[1] + rad + 0.5); ctx.lineTo(q[0] - rad - 0.5, q[1]); ctx.closePath();
+            ctx.fillStyle = hot ? C.gold : C.aqua; ctx.fill(); ctx.strokeStyle = C.bg; ctx.lineWidth = 1; ctx.stroke();
+          } else {
+            this._dot(ctx, q, rad, C.bg, hot ? C.gold : C.aqua, 2.2);
+          }
+        });
       }
       // f(0) and f(2pi) differ: the boundary is closed along the ray x = 0
       if (!smp.error && smp.open) {
@@ -719,7 +801,7 @@ export class FormulaGraph {
       }
     }
     // readout at the cursor
-    const hx = d ? d.c : (this.mouse ? this.wx(this.mouse[0]) : null);
+    const hx = d ? d.c : hh ? hh.b.c : (this.mouse ? this.wx(this.mouse[0]) : null);
     if (cf && hx !== null && hx >= 0 && hx <= TAU) {
       const y = cf.f(hx);
       if (Number.isFinite(y)) {
@@ -727,8 +809,9 @@ export class FormulaGraph {
         ctx.setLineDash([3, 4]);
         ctx.beginPath(); ctx.moveTo(q[0] + 0.5, r.y0); ctx.lineTo(q[0] + 0.5, r.y1);
         ctx.strokeStyle = rgba(C.white, 0.18); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
-        this._dot(ctx, q, d ? 5.5 : 4, C.bg, near || d ? C.gold : C.aqua, 2);
-        const t = `f(${hx.toFixed(3)}) = ${fmtNum(y)}`;
+        if (!hh && !d) this._dot(ctx, q, 4, C.bg, near ? C.gold : C.aqua, 2);
+        const tb = hh ? hh.b : d ? { kind: d.kind, a: d.a, c: d.c, w: d.w } : null;
+        const t = tb ? `${tb.kind}: a = ${fmtNum(tb.a)}, c = ${fmtNum(tb.c)}, w = ${fmtNum(tb.w)}` : `f(${hx.toFixed(3)}) = ${fmtNum(y)}`;
         ctx.font = '12px ui-monospace, "Cascadia Mono", Consolas, monospace';
         ctx.textAlign = q[0] > r.x1 - 160 ? 'right' : 'left'; ctx.textBaseline = 'bottom';
         ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.fillStyle = C.text;
