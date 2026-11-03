@@ -42,6 +42,20 @@
         <button class="seg-btn" data-mode="formula" role="tab" title="Type the radius r = f(x) as a function of the angle x">Formula</button>
       </div>
       <div class="fx-box hidden" data-for-mode="formula">
+        <div id="fxKindSeg" class="seg seg-kind" role="tablist" aria-label="How f is given">
+          <button class="seg-btn active" data-kind="text" role="tab" title="Type f(x) as a formula">Type f(x)</button>
+          <button class="seg-btn" data-kind="fourier" role="tab" title="Set f by its Fourier coefficients with sliders">Fourier</button>
+        </div>
+        <div id="fourierBox" class="fourier-box hidden">
+          <div class="fourier-eq">f(x) = a₀ + Σ<sub>n=1</sub><sup>N</sup> A<sub>n</sub> cos(n(x − φ<sub>n</sub>))</div>
+          <div class="fourier-head">
+            <label for="fourierN">Terms N</label>
+            <input id="fourierN" type="number" min="1" max="24" step="1" value="6"
+                   title="How many Fourier terms (n = 1 … N) have sliders">
+          </div>
+          <div id="fourierList" class="fourier-list"></div>
+          <div id="fourierNote" class="small muted fourier-note hidden"></div>
+        </div>
         <label for="fxInput" class="fx-label">radius at angle x: &nbsp;f(x) =</label>
         <textarea id="fxInput" rows="1" spellcheck="false" autocomplete="off"
                   title="For example 1 + 0.3cos(5x), {x < pi: 1, 0.6}, 1 + 0.4bump(x, pi/2, 0.3). Enter computes the modes.">1</textarea>
@@ -152,6 +166,7 @@
         <li><b>Drag anywhere else on the curve</b> to make a new handle there: a smooth bump (with <b>Shift</b>, a sharp spike, the formula's version of a corner).</li>
         <li><b>Right-click</b> a handle to remove its term. <b>Scroll</b> over a handle to change that term's width w; scroll anywhere else to set the width of new handles.</li>
         <li>Kinks and jumps of f become corners of the drum (marked on the graph).</li>
+        <li><b>Fourier</b> sets f instead by its Fourier series, f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N, with a slider for each coefficient: a₀ is the mean radius (alone it gives a disk), Aₙ the strength of the n-lobed wobble (A₃ a rounded triangle, A₅ a five-petal flower), and φₙ turns it. Choose how many terms N. The formula box shows the series; switching from a typed formula keeps its first N terms, and switching back without moving a slider brings the typed formula back.</li>
       </ul>
       <div class="help-sub">Everywhere</div>
       <ul>

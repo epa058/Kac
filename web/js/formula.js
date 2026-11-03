@@ -320,6 +320,65 @@ export function compileFormula(src) {
   };
 }
 
+// --------------------------------------------------------------- Fourier form
+// r(x) = a0 + sum_n A_n cos(n (x - phi_n)), n = 1..N, with A_n >= 0 and phi_n in
+// [0, 2pi/n): A_n is how strong the n-lobed wobble is and phi_n turns it. The formula
+// text is generated from the coefficients, so everything downstream (sampling, the
+// graph, the solver) is the same as for a typed formula.
+
+const trimNum = (v, d) => {
+  const s = v.toFixed(d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  return s === '-0' ? '0' : s;
+};
+
+// The formula text for the coefficients {a0, A: [A_1..A_N], phi: [phi_1..phi_N]}.
+export function fourierFormula(fc) {
+  let s = trimNum(fc.a0, 3);
+  fc.A.forEach((A, i) => {
+    const n = i + 1;
+    if (!(Math.abs(A) >= 5e-4)) return;
+    const ph = fc.phi[i] || 0;
+    const nx = n === 1 ? 'x' : `${n}x`;
+    const arg = Math.abs(ph) < 5e-5 ? nx : n === 1 ? `x - ${trimNum(ph, 4)}` : `${n}(x - ${trimNum(ph, 4)})`;
+    const a = trimNum(A, 3);
+    s += ` + ${a === '1' ? '' : a}cos(${arg})`;
+  });
+  return s;
+}
+
+// The first N Fourier coefficients of f in that form, from M samples, and the rms of
+// what the N terms leave out, relative to |a0| (null if f is not finite everywhere).
+export function fourierProject(f, N, M = 2048) {
+  const y = new Float64Array(M);
+  for (let k = 0; k < M; k++) {
+    const v = f((TAU * k) / M);
+    if (!Number.isFinite(v)) return null;
+    y[k] = v;
+  }
+  let a0 = 0;
+  for (let k = 0; k < M; k++) a0 += y[k];
+  a0 /= M;
+  const A = [], phi = [];
+  let kept = 0;
+  for (let n = 1; n <= N; n++) {
+    let c = 0, s = 0;
+    for (let k = 0; k < M; k++) { const t = (TAU * n * k) / M; c += y[k] * Math.cos(t); s += y[k] * Math.sin(t); }
+    c *= 2 / M; s *= 2 / M;                      // y ~ c cos(nx) + s sin(nx) = A cos(n(x - phi))
+    const amp = Math.hypot(c, s);
+    let ph = amp > 1e-12 ? Math.atan2(s, c) / n : 0;
+    const per = TAU / n;
+    ph = ((ph % per) + per) % per;
+    if (per - ph < 1e-9) ph = 0;
+    A.push(amp); phi.push(ph);
+    kept += amp * amp / 2;
+  }
+  let tot = 0;
+  for (let k = 0; k < M; k++) tot += (y[k] - a0) * (y[k] - a0);
+  tot /= M;
+  const residual = Math.sqrt(Math.max(tot - kept, 0)) / Math.max(Math.abs(a0), 1e-12);
+  return { a0, A, phi, residual };
+}
+
 // --------------------------------------------------------------- sampling
 const M = 1536;          // uniform samples of [0, 2pi) (divisible by 2^9 and 3)
 
@@ -527,7 +586,8 @@ export class FormulaGraph {
   }
 
   _local(e) { const r = this.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-  _editable() { const st = this.app.state; return !st.locked && !st.busy && !!st.fxCompiled; }
+  // the graph is edited by its handles only for a typed formula (the Fourier form has sliders)
+  _editable() { const st = this.app.state; return !st.locked && !st.busy && !!st.fxCompiled && st.fxKind !== 'fourier'; }
 
   // the curve near the cursor?
   _nearCurve(s) {
@@ -777,7 +837,7 @@ export class FormulaGraph {
         smp.corner.forEach((c, i) => { if (c) this._dot(ctx, [this.sx(smp.xs[i]), this.sy(smp.r[i])], 2.6, C.aqua, null); });
       }
       // the handles: a ring for each bump term, a diamond for each spike term
-      if (!st.locked) {
+      if (!st.locked && st.fxKind !== 'fourier') {
         cf.brushes.forEach((b, k) => {
           if (!b) return;
           const y = cf.f(b.c);

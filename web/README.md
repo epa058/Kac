@@ -68,6 +68,18 @@ its own undo history.
     value is 1; the graph shows it dashed. If f(0) ≠ f(2π), the boundary is closed by a
     straight edge along the ray x = 0, with a corner at each end. A warning under the
     formula says when either is done.
+  - **Type f(x) | Fourier** switches between typing f and setting it by its Fourier
+    series, f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N, with a slider for each coefficient.
+    a₀ is the mean radius; it alone gives a disk. Aₙ ≥ 0 is the strength of the n-lobed
+    wobble (A₃ a rounded triangle, A₅ a five-petal flower), and φₙ ∈ [0, 360°/n) turns it.
+    - N (1–24) sets the number of slider rows; raising it adds zero terms, lowering it drops
+      the top ones.
+    - The sliders write the formula text (read-only in this form), so the graph, the
+      repairs and the solver are the same as for a typed formula. Handles are off.
+    - Switching from a typed formula (or loading a preset, Reset, Undo) keeps its first N
+      Fourier terms, computed from 2048 samples. A note gives the rms difference from f
+      when it is above 0.2 % of the mean radius. Switching back to Type f(x) without moving a
+      slider restores the typed formula exactly; otherwise the series stays, as text.
 
 Moves that would make a boundary cross itself, or a hole leave the drum, are refused. The
 reconstruction and the polygon fit work the same way for all three modes. The
