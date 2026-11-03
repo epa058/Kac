@@ -1,16 +1,19 @@
 """
-Spectral reconstruction of a drum from its eigenvalues and quartic vertex.
+Spectral reconstruction of a drum from its eigenvalues and vertex (phi^4 or phi^3).
 
 Input  (the "data"): eigenvalues omega_1 <= ... <= omega_N of the Dirichlet
 Laplacian K = -Delta, and the vertex tensor
 
-    Lambda_ijkl = lambda * int_Omega u_i u_j u_k u_l dx,      i, j, k, l <= N,
+    Lambda_ijkl = lambda * int_Omega u_i u_j u_k u_l dx,      i, j, k, l <= N   (phi^4), or
+    Lambda_ijk  = lambda * int_Omega u_i u_j u_k dx,          i, j, k <= N      (phi^3),
 
-in one orthonormal eigenbasis. Nothing else is used: no eigenfunctions, no mesh,
+in one orthonormal eigenbasis. The phi^3 data are reconstructed directly, by the
+procedure with q = 1 (reconstruct_cubic; see the section "phi^3" below), not by
+contracting them to phi^4 data. Nothing else is used: no eigenfunctions, no mesh,
 no polygon. Output: an estimate of the coupling lambda, points of the drum in a
 plane chart, and the boundary curve, determined up to a rigid motion.
 
-The steps follow the reconstruction in the notes (handoff section 5):
+The phi^4 steps follow the reconstruction in the notes (handoff section 5):
 
 1. lambda from the heat-trace formula  lambda = lim 4 pi t sum_k e^{-t omega_k} Lambda_iikk.
 2. The matrices T_kl = (Lambda_ijkl / lambda)_ij are the compressions of the
@@ -113,11 +116,17 @@ class LocalOps:
 # Data layout: Lambda as a "pair matrix"
 # ---------------------------------------------------------------------------
 
+_PAIRS = {}
+
+
 def pair_index(N: int):
     """Pairs (i, j), i <= j, in the order used for pair matrices, and the
-    multiplicities m_ij (1 on the diagonal, 2 off it)."""
-    iu, ju = np.triu_indices(N)
-    return iu, ju, np.where(iu == ju, 1.0, 2.0)
+    multiplicities m_ij (1 on the diagonal, 2 off it). Cached; do not modify."""
+    if N not in _PAIRS:
+        iu, ju = np.triu_indices(N)
+        _PAIRS.clear()
+        _PAIRS[N] = (iu, ju, np.where(iu == ju, 1.0, 2.0))
+    return _PAIRS[N]
 
 
 def to_pair_matrix(Lam: np.ndarray) -> np.ndarray:
@@ -149,29 +158,6 @@ def _symmetrize(C: np.ndarray, block: int = 512) -> None:
 
 
 _core_failed = False        # set when the compiled embedding failed and numpy took over
-
-
-def contract_cubic(L3: np.ndarray) -> np.ndarray:
-    """The phi^4 pair matrix with coupling lambda^2 from the phi^3 vertex.
-
-    L3[(ij), m] = Lambda_ijm = lambda int u_i u_j u_m (pairs i <= j in triu order, m < M).
-    By Parseval over m,  sum_m Lambda_ijm Lambda_klm = lambda^2 int u_i u_j u_k u_l
-    (the odd-p contraction remark of the paper), here truncated at m < M:
-    C[(ij), (kl)] = sum_{m<M} L3[(ij), m] L3[(kl), m], by the BLAS rank-k update.
-    The reconstruction then runs on C and returns lambda^2 as its coupling.
-    """
-    A = np.asfortranarray(L3, dtype=float)
-    P = A.shape[0]
-    syrk = getattr(_blas, "dsyrk", None)
-    if syrk is None:
-        return A @ A.T
-    C = syrk(1.0, A, trans=0, lower=0)              # upper triangle of A A^T
-    for s in range(0, P, 512):                       # copy it to the lower one, by blocks
-        e = min(s + 512, P)
-        C[e:, s:e] = C[s:e, e:].T
-        D = C[s:e, s:e]
-        D[...] = np.triu(D) + np.triu(D, 1).T
-    return np.ascontiguousarray(C)
 
 
 # ---------------------------------------------------------------------------
@@ -808,6 +794,185 @@ def _poly_area_perimeter(P: np.ndarray):
 
 
 # ---------------------------------------------------------------------------
+# phi^3: the procedure with q = 1, directly from the cubic vertex
+# ---------------------------------------------------------------------------
+#
+# The data are omega_n and Lambda_ijk = lambda int u_i u_j u_k, i, j, k <= N. The vertex
+# operators are the N x N matrices V_k = (Lambda_ijk)_ij, the compressions of
+# multiplication by lambda u_k, and a point of the drum is the array
+# iota(x) = (lambda u_k(x))_k. Nothing is contracted: each step is the procedure's
+# step for q = 1, evaluated at finite times as for phi^4.
+
+def cubic_apply(L3: np.ndarray, V: np.ndarray) -> np.ndarray:
+    """Lambda(v, v, .) for the rows v of V: the vector (sum_ij Lambda_ijk v_i v_j)_k,
+    i.e. the expectation values <psi_v|V_k|psi_v>. L3[(ij), k] = Lambda_ijk, i <= j."""
+    N = L3.shape[1]
+    iu, ju, mult = pair_index(N)
+    return mm(V[:, iu] * V[:, ju] * mult, L3)
+
+
+def _cubic_hessians(L3: np.ndarray, V: np.ndarray) -> np.ndarray:
+    """The matrices Lambda(., ., v) = sum_k v_k V_k for the rows v of V, (n, N, N)."""
+    N = L3.shape[1]
+    iu, ju, _ = pair_index(N)
+    h = mm(V, L3.T)                                   # (n, P)
+    H = np.empty((len(V), N, N))
+    H[:, iu, ju] = h
+    H[:, ju, iu] = h
+    return H
+
+
+def cubic_states(L3: np.ndarray, n_starts: int, rng, iters: int = 150, tol: float = 1e-11,
+                 newton_below: float = 1e-3, trust: float = 0.2, dedupe: float = 0.98):
+    """Approximate joint eigenvectors of the V_k, and their eigenvalue arrays.
+
+    The states are the local maxima of T(v) = Lambda(v, v, v) = lambda int psi_v^3 on
+    |v| = 1 (lambda > 0). As for phi^4, a large T forces psi_v to concentrate near a
+    point, and at a critical point the gradient condition reads
+
+        xi(v) := Lambda(v, v, .) = T(v) v,
+
+    so the expectation array xi(v)_k = <psi_v|V_k|psi_v> = lambda int psi_v^2 u_k is
+    parallel to the state itself. It is the candidate point: an average of the arrays
+    iota(x) = lambda u(x) over psi_v^2, with its scale lambda |u(x)| kept (unlike the
+    rank-one arrays of phi^4, which have trace 1).
+
+    Iteration from random starts: the power step v <- xi(v) / |xi(v)|. T is cubic, not
+    convex, so the step is not guaranteed to increase T; a step that lowered it is taken
+    back halfway at the next iteration. Once the step is small, a Newton step on the
+    sphere is tried: with m = xi(v), mu = T(v) and H = Lambda(., ., v), the Riemannian
+    gradient and Hessian are 3 (m - mu v) and 3 P (2H - mu) P, P = 1 - v v^T, so the step
+    eta (orthogonal to v) solves A eta = m - mu v with
+
+        A = mu 1 - 2H + 2 (v m^T + m v^T) + (1 - 3 mu) v v^T,
+
+    positive definite exactly near a nondegenerate maximum (Cholesky test), and is
+    used if |eta| < trust (otherwise the next attempt for that start waits 5 steps). Maxima reached from several starts are merged when
+    <v, v'> > dedupe. Returns the states V (rows), the arrays Xi = xi(V) and T(V).
+    """
+    N = L3.shape[1]
+    V = rng.standard_normal((n_starts, N))
+    V /= np.linalg.norm(V, axis=1, keepdims=True)
+    prev_V = V.copy()
+    prev_mu = np.full(n_starts, -np.inf)
+    active = np.ones(n_starts, dtype=bool)
+    wait = np.zeros(n_starts, dtype=int)             # iteration of the next Newton attempt
+    for it in range(iters):
+        idx = np.flatnonzero(active)
+        if not len(idx):
+            break
+        Vi = V[idx]
+        m = cubic_apply(L3, Vi)
+        mu = np.einsum('rk,rk->r', m, Vi)
+        worse = mu < prev_mu[idx] - 1e-12 * np.abs(prev_mu[idx])
+        if worse.any():                               # take the last step back halfway
+            w = idx[worse]
+            Vb = prev_V[w] + 0.5 * (V[w] - prev_V[w])
+            V[w] = Vb / np.linalg.norm(Vb, axis=1, keepdims=True)
+        ok = np.flatnonzero(~worse)
+        if not len(ok):
+            continue
+        Vo, mo, muo = Vi[ok], m[ok], mu[ok]
+        G = mo / np.linalg.norm(mo, axis=1, keepdims=True)
+        step = 1.0 - np.einsum('rk,rk->r', G, Vo)      # small only near a maximum (T > 0)
+        near = np.flatnonzero((np.abs(step) < newton_below) & (np.abs(step) >= tol)
+                               & (wait[idx[ok]] <= it))
+        if len(near):                                  # Newton steps, all at once
+            v, ma, mua = Vo[near], mo[near], muo[near]
+            A = -2.0 * _cubic_hessians(L3, v)
+            A += 2.0 * (v[:, :, None] * ma[:, None, :] + ma[:, :, None] * v[:, None, :]) \
+                + (1.0 - 3.0 * mua)[:, None, None] * (v[:, :, None] * v[:, None, :])
+            A[:, np.arange(N), np.arange(N)] += mua[:, None]
+            rhs = ma - mua[:, None] * v
+            for b in range(len(near)):                 # Cholesky: positive definite near a maximum
+                _, eta, info = _lapack.dposv(A[b], rhs[b])
+                if info == 0 and np.linalg.norm(eta) < trust:
+                    u = v[b] + eta
+                    G[near[b]] = u / np.linalg.norm(u)
+                else:                                  # not near a maximum yet: retry later
+                    wait[idx[ok][near[b]]] = it + 5
+        rows = idx[ok]
+        prev_V[rows] = Vo
+        prev_mu[rows] = muo
+        V[rows] = G
+        active[rows[np.abs(step) < tol]] = False
+    Xi = cubic_apply(L3, V)
+    mu = np.einsum('rk,rk->r', Xi, V)
+    keep = []
+    for r in np.argsort(-mu):
+        if mu[r] <= 0:
+            continue
+        if all(float(V[r] @ V[u]) < dedupe for u in keep):
+            keep.append(r)
+    keep = np.array(keep, dtype=int)
+    return V[keep], Xi[keep], mu[keep]
+
+
+def heat_pairing(Xi: np.ndarray, omega: np.ndarray, t: float) -> np.ndarray:
+    """The procedure's k_t for q = 1: k_t(xi_r, xi_s) = sum_k e^{-t omega_k} xi_rk xi_sk.
+    For points, k_t(iota(x), iota(y)) = lambda^2 p_t(x, y)."""
+    return mm(Xi * np.exp(-t * omega), Xi.T)
+
+
+def cubic_coupling(Xi: np.ndarray, omega: np.ndarray, times=(1.5, 2.0, 3.0)):
+    """lambda-hat = sup over the points of lim_{t->0} (4 pi t k_t(xi, xi))^{1/2}.
+
+    A point xi = lambda int psi^2 u is the array of a point smeared over psi^2; in the
+    interior it behaves as lambda e^{-tau K / 2} delta_x for a smoothing time tau, so
+    k_t(xi, xi) ~ lambda^2 / (4 pi (t + tau)). For each point, 1 / k_t is fitted by a
+    line in t at the given times (units of 1/omega_N, early enough that the deepest
+    points do not yet feel the wall): lambda_r = (4 pi / slope)^{1/2}, tau_r = intercept /
+    slope. Returns lambda-hat = max_r lambda_r, the smoothing time of the deepest points
+    (median of tau_r over the top quarter of lambda_r), and the lambda_r.
+    """
+    ts = np.asarray(times, dtype=float) / omega[-1]
+    inv = 1.0 / np.array([(Xi * Xi) @ np.exp(-t * omega) for t in ts])      # (nt, R)
+    A = np.c_[ts, np.ones_like(ts)]
+    coef = np.linalg.lstsq(A, inv, rcond=None)[0]                           # (2, R)
+    slope, icpt = coef
+    good = slope > 0
+    lam_r = np.full(len(slope), np.nan)
+    lam_r[good] = np.sqrt(4 * np.pi / slope[good])
+    tau_r = np.where(good, icpt / np.where(good, slope, 1.0), np.nan)
+    lam = float(np.nanmax(lam_r))
+    top = good & (lam_r >= np.nanquantile(lam_r, 0.75))
+    tau = float(max(np.nanmedian(tau_r[top]), 0.0))
+    return lam, tau, lam_r
+
+
+def cubic_wall_distances(Xi: np.ndarray, omega: np.ndarray, lam: float, tau: float,
+                         times=(1.5, 2.0, 3.0, 4.0, 6.0, 8.0), cap: float = 2.0, floor: float = 0.02):
+    """delta-hat = (lim_{t->0} -t log(1 - 4 pi t k_t(xi, xi) / lambda-hat^2))^{1/2}.
+
+    With the smoothing time, s = t + tau plays the role of t: at each time,
+    d^2(s) = -s log(1 - h), h = 4 pi s k_t(xi, xi) / lambda-hat^2, which near a straight
+    wall equals the squared distance at every s. Near other walls it is
+    d^2 - s log C(s) with a slowly varying factor C (curvature, corners, a second
+    wall), so the limit is taken by fitting a line in s and evaluating it at s = 0.
+    Times where 1 - h < floor (the wall not felt yet) are not used; a point with no
+    usable time gets the cap, cap * (t_max + tau)^{1/2}, a lower bound (flag returned).
+    """
+    ts = np.asarray(times, dtype=float) / omega[-1]
+    S = ts + tau
+    K = np.array([(Xi * Xi) @ np.exp(-t * omega) for t in ts])              # (nt, R)
+    h = 4 * np.pi * S[:, None] * K / lam ** 2
+    use = (1.0 - h) > floor
+    with np.errstate(divide="ignore", invalid="ignore"):
+        d2 = np.where(use, -S[:, None] * np.log(np.where(use, 1.0 - h, 1.0)), np.nan)
+    dmax = cap * math.sqrt(ts[-1] + tau)
+    d = np.full(Xi.shape[0], dmax)
+    for r in range(Xi.shape[0]):
+        m = use[:, r]
+        if m.sum() >= 2:
+            b, a = np.polyfit(S[m], d2[m, r], 1)
+            d[r] = math.sqrt(max(a, 0.0))
+        elif m.sum() == 1:
+            d[r] = math.sqrt(max(float(d2[m, r][0]), 0.0))
+    capped = d >= dmax
+    return np.minimum(d, dmax), capped
+
+
+# ---------------------------------------------------------------------------
 # The whole pipeline
 # ---------------------------------------------------------------------------
 
@@ -816,11 +981,62 @@ def reconstruct(omega, Lam, **kw) -> dict:
     return _run_sync(reconstruct_async(omega, Lam, **kw))
 
 
+def _chart(V, omega, t_dist, uncertainty, seed, say, timings):
+    """Local distances between the states, the planar chart and its uncertainty."""
+    t1 = time.perf_counter()
+    td = t_dist / omega[-1]
+    D, tau = local_distances(V, omega, td)
+    tau_med = float(np.median(tau))
+    X, radius, stress_rms, nloc, ncomp, emb = embed_points(D, 2.5 * math.sqrt(td + tau_med))
+    timings["embedding"] = time.perf_counter() - t1
+    resolution = 2 * math.pi / math.sqrt(omega[-1])
+    if uncertainty:
+        say("how well the distances determine the points")
+        t1 = time.perf_counter()
+        unc = embedding_uncertainty(D, emb["A"], X, emb["labels"], seed=seed)
+        timings["uncertainty"] = time.perf_counter() - t1
+    else:
+        unc = np.zeros(len(X))
+    uncertain = unc > 0.5 * resolution
+    return {
+        "points": X,                      # states in the reconstructed chart
+        "n_points": int(len(X)),
+        "n_local_pairs": nloc,
+        "n_components": int(ncomp),       # > 1: parts not connected at this resolution
+        "embedding_rms": stress_rms,      # rms misfit of the local distances
+        "embedding_init": emb["init"],    # initial chart kept for each piece
+        "uncertainty": unc,               # bootstrap position uncertainty of each point
+        "uncertain": uncertain,           # points with uncertainty above half a wavelength
+        "ambiguous": bool(uncertain.mean() >= 0.1 or np.median(unc) > 0.3 * resolution),
+        "resolution": resolution,
+        "t_dist": td,
+        "tau_states": tau_med,
+    }
+
+
+def _domain(out, rad, lipschitz=False):
+    """The union of the disks B(X_r, rad_r) and its boundary curves (into out)."""
+    X, resolution = out["points"], out["resolution"]
+    # the distance to the boundary is 1-Lipschitz: d(x_r) <= d(x_s) + |x_r - x_s|
+    if lipschitz:
+        E = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
+        rad = np.minimum(rad, (rad[None, :] + E).min(1))
+    loops = disk_union_boundary(X, rad, join_gap=0.1 * resolution)
+    out.update({
+        "radii": rad,                                       # inscribed-disk radius of each point
+        "boundary": loops[0] if loops else np.zeros((0, 2)),  # reconstructed boundary curve
+        "boundaries": loops,                                # all outer curves, largest first
+        "area": sum(_poly_area_perimeter(P)[0] for P in loops),
+        "perimeter": sum(_poly_area_perimeter(P)[1] for P in loops),
+    })
+    return out
+
+
 async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = None,
                             t_dist: float = 8.0, t_fit=(2.0, 4.0, 8.0, 16.0), lipschitz: bool = False,
                             uncertainty: bool = True, overwrite: bool = False, progress=None,
                             ops=None) -> dict:
-    """Reconstruct the drum from (omega, Lambda).
+    """Reconstruct the drum from (omega, Lambda) (phi^4).
 
     omega : (N,) eigenvalues, nondecreasing.
     Lam   : pair matrix (P, P), P = N(N+1)/2 (see pair_index), or full tensor (N,N,N,N).
@@ -857,61 +1073,73 @@ async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = No
     timings["states"] = time.perf_counter() - t1
 
     say("heat-kernel distances and embedding")
-    t1 = time.perf_counter()
-    td = t_dist / omega[-1]
-    D, tau = local_distances(V, omega, td)
-    tau_med = float(np.median(tau))
-    X, radius, stress_rms, nloc, ncomp, emb = embed_points(D, 2.5 * math.sqrt(td + tau_med))
-    timings["embedding"] = time.perf_counter() - t1
-
-    resolution = 2 * math.pi / math.sqrt(omega[-1])
-    if uncertainty:
-        say("how well the distances determine the points")
-        t1 = time.perf_counter()
-        unc = embedding_uncertainty(D, emb["A"], X, emb["labels"], seed=seed)
-        timings["uncertainty"] = time.perf_counter() - t1
-    else:
-        unc = np.zeros(len(X))
-    uncertain = unc > 0.5 * resolution
-    ambiguous = bool(uncertain.mean() >= 0.1 or np.median(unc) > 0.3 * resolution)
+    out = _chart(V, omega, t_dist, uncertainty, seed, say, timings)
 
     say("distances to the boundary")
     t1 = time.perf_counter()
-    ts = np.asarray(t_fit, dtype=float) / omega[-1]
-    rad, censored = boundary_distances(V, omega, ts)
-    # the distance to the boundary is 1-Lipschitz: d(x_r) <= d(x_s) + |x_r - x_s|
-    if lipschitz:
-        E = np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1))
-        rad = np.minimum(rad, (rad[None, :] + E).min(1))
-    loops = disk_union_boundary(X, rad, join_gap=0.1 * resolution)
+    rad, censored = boundary_distances(V, omega, np.asarray(t_fit, dtype=float) / omega[-1])
+    _domain(out, rad, lipschitz)
     timings["boundary"] = time.perf_counter() - t1
-    boundary = loops[0] if loops else np.zeros((0, 2))
-    area = sum(_poly_area_perimeter(P)[0] for P in loops)
-    perim = sum(_poly_area_perimeter(P)[1] for P in loops)
     timings["total"] = time.perf_counter() - t0
+    out.update({"power": 4, "n_modes": N, "coupling": lam, "timings": timings})
+    return out
 
-    return {
-        "n_modes": N,
-        "coupling": lam,
-        "points": X,                      # states in the reconstructed chart
-        "radii": rad,                     # inscribed-disk radius of each point
-        "boundary": boundary,             # reconstructed boundary curve (closed polygon)
-        "boundaries": loops,              # all outer curves, largest first
-        "area": area,
-        "perimeter": perim,
-        "n_points": int(len(X)),
-        "n_local_pairs": nloc,
-        "n_components": int(ncomp),       # > 1: parts not connected at this resolution
-        "embedding_rms": stress_rms,      # rms misfit of the local distances
-        "embedding_init": emb["init"],    # initial chart kept for each piece
-        "uncertainty": unc,               # bootstrap position uncertainty of each point
-        "uncertain": uncertain,           # points with uncertainty above half a wavelength
-        "ambiguous": ambiguous,           # a tenth of the points or more are uncertain
-        "resolution": resolution,
-        "t_dist": td,
-        "tau_states": tau_med,
-        "timings": timings,
-    }
+
+def reconstruct_cubic(omega, L3, **kw) -> dict:
+    """Reconstruct the drum from (omega, Lambda_ijk); see reconstruct_cubic_async."""
+    return _run_sync(reconstruct_cubic_async(omega, L3, **kw))
+
+
+async def reconstruct_cubic_async(omega, L3, seed: int = 0, n_starts: int | None = None,
+                                  t_dist: float = 8.0, t_coupling=(1.5, 2.0, 3.0),
+                                  t_wall=(1.5, 2.0, 3.0, 4.0, 6.0, 8.0), lipschitz: bool = False,
+                                  uncertainty: bool = True, progress=None, ops=None) -> dict:
+    """Reconstruct the drum from (omega, Lambda_ijk) (phi^3), by the procedure with q = 1.
+
+    omega : (N,) eigenvalues, nondecreasing.
+    L3    : (P, N) matrix L3[(ij), k] = Lambda_ijk, pairs i <= j in pair_index order.
+    Step 1: the points xi_r = Lambda(v_r, v_r, .) from the maxima of Lambda(v, v, v)
+    (cubic_states). Step 2: the heat pairing k_t(xi, eta) = sum_k e^{-t omega_k} xi_k eta_k;
+    lambda-hat from the points (cubic_coupling); local distances from the normalised
+    pairing, which is the same for xi_r and v_r (xi_r = T(v_r) v_r). Step 3: delta-hat
+    from k_t(xi, xi) / lambda-hat^2 (cubic_wall_distances). Steps 4 and 5 as for phi^4.
+    The sign of lambda is not determined by phi^3 data; lambda > 0 is the convention.
+    """
+    t0 = time.perf_counter()
+    global _core_failed
+    _core_failed = False
+    say = progress or (lambda msg: None)
+    omega = np.asarray(omega, dtype=float)
+    N = len(omega)
+    L3 = np.asarray(L3, dtype=float)
+    if L3.shape != (N * (N + 1) // 2, N):
+        raise ValueError(f"Lambda_ijk must be a ({N * (N + 1) // 2}, {N}) matrix for N = {N}")
+    rng = np.random.default_rng(seed)
+    timings = {}
+
+    say("finding approximate joint eigenvectors of the V_k")
+    V, Xi, T = cubic_states(L3, n_starts or 3 * N, rng)
+    timings["states"] = time.perf_counter() - t0
+
+    say("the coupling from the heat kernel of the points")
+    t1 = time.perf_counter()
+    lam, tau, lam_r = cubic_coupling(Xi, omega, t_coupling)
+    timings["coupling"] = time.perf_counter() - t1
+
+    say("heat-kernel distances and embedding")
+    out = _chart(V, omega, t_dist, uncertainty, seed, say, timings)
+
+    say("distances to the boundary")
+    t1 = time.perf_counter()
+    rad, capped = cubic_wall_distances(Xi, omega, lam, tau, t_wall)
+    _domain(out, rad, lipschitz)
+    timings["boundary"] = time.perf_counter() - t1
+    timings["total"] = time.perf_counter() - t0
+    out.update({"power": 3, "n_modes": N, "coupling": lam,
+                "coupling_points": lam_r,        # lambda_r of each point; lambda-hat is their sup
+                "tau_points": tau,               # smoothing time of the deepest points
+                "timings": timings})
+    return out
 
 
 # ---------------------------------------------------------------------------

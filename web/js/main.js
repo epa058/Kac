@@ -7,6 +7,7 @@ import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_P
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
 import { PhiPDynamics } from './dynamics.js';
+import { DrumSound, describePitch } from './audio.js';
 import { C, NAMES, rgba } from './theme.js';
 
 const $ = (id) => document.getElementById(id);
@@ -42,7 +43,7 @@ const state = {
   polyVersion: 0,
   // phi^p interaction (p = 3 or 4; the same p and lambda give the vertex for the
   // reconstruction). phi4 is the on/off switch of the dynamics, whatever p is.
-  phi4: false, power: 4, contract: 2, lambdaExp: 0, lambdaRef: 1, ampExp: 0, dyn: null, fieldVersion: 0,
+  phi4: false, power: 4, lambdaExp: 0, lambdaRef: 1, ampExp: 0, dyn: null, fieldVersion: 0,
   // reconstruction from (omega, Lambda)
   solveParams: null, recon: null, reconShow: true, reconPoints: true, reconDisks: false,
   insetShow: true, reconAnim: null,
@@ -425,9 +426,13 @@ function readN() {
 function updateNWarning() {
   const N = parseInt($('nLambda').value, 10);
   const browser = !!engine && engine.kind === 'pyodide';
-  const show = N >= 80 && browser;
+  const cubic = state.power === 3;
+  const show = browser && N >= (cubic ? 120 : 80);
   $('nLambdaWarn').classList.toggle('hidden', !show);
-  if (show) {
+  if (show && cubic) {
+    // phi^3: Lambda_ijk is only N^2(N+1)/2 numbers; the search for the points dominates
+    $('nLambdaWarn').textContent = '⚠ N ≥ 120 is slow in the browser: reconstructing from Λ_ijk can take a minute or more.';
+  } else if (show) {
     const P = N * (N + 1) / 2, mb = P * P * 8 / 1e6;
     const size = mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`;
     $('nLambdaWarn').textContent = '⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.' +
@@ -482,6 +487,7 @@ $('btnEdit').onclick = () => {
   state.sol = null; state.modeData = null; state.dyn = null;
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
   setPlaying(false);
+  showPitch(sound.setDrum(null));
   plane.setField(null);
   if (scene3d) scene3d.setSolution(null);
   $('modes').classList.add('hidden');
@@ -510,6 +516,7 @@ function showSolution(sol) {
   $('player').classList.remove('hidden');
   if (scene3d) scene3d.setSolution(sol);
   makeDynamics();
+  showPitch(sound.setDrum(sol.evals));
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
   showReconIntro();
   $('reconToggles').classList.add('hidden');
@@ -660,21 +667,21 @@ function setPower(p) {
   $('lambdaLabelText').textContent = 'Coupling constant strength (λ)';
   $('lambdaLabel').title = `Coupling λ in the action term (λ/${p}!)∫φ${SUP[p]}; also the λ in the vertex ` +
     (p === 3 ? 'Λ_ijk = λ∫u_i u_j u_k' : 'Λ_ijkl = λ∫u_i u_j u_k u_l');
-  $('contractBox').classList.toggle('hidden', p !== 3);
+  $('nLambda').title = `Number N of modes whose eigenvalues and vertex ` +
+    (p === 3 ? 'Λ_ijk (i, j, k ≤ N)' : 'Λ_ijkl (i, j, k, l ≤ N)') + ' are used';
   makeDynamics();
   if (state.modeData) selectMode(state.modeData.j);
   if (!state.recon) showReconIntro();
+  updateNWarning();
 }
 for (const b of document.querySelectorAll('#powerSeg .seg-btn')) b.onclick = () => setPower(+b.dataset.p);
-$('contract').onchange = (e) => { state.contract = +e.target.value; if (!state.recon) showReconIntro(); };
 
 // what the reconstruction will use, before it is run
 function showReconIntro() {
-  const m = { 1: 'N', 2: '2N', 4: '4N' }[state.contract];
   $('reconInfo').innerHTML = state.power === 3
-    ? `Uses only the eigenvalues ω_n and the 3-vertex Λ_ijm = λ∫u_i u_j u_m (i, j ≤ N, m ≤ ${m}) at the current λ. ` +
-      'Contracting it over m, Σ_m Λ_ijm Λ_klm ≈ λ²∫u_i u_j u_k u_l, gives the 4-vertex with coupling λ², ' +
-      'and the φ⁴ reconstruction runs on that. The mesh and eigenfunctions are not passed to the reconstruction.'
+    ? 'Uses only the eigenvalues ω_n and the 3-vertex Λ_ijk = λ∫u_i u_j u_k (i, j, k ≤ N) at the current λ. ' +
+      'The points of the drum are the approximate joint eigenvalues of the matrices V_k = (Λ_ijk)_ij, ' +
+      'read directly from the cubic data (q = 1). The mesh and eigenfunctions are not passed to the reconstruction.'
     : 'Uses only the eigenvalues ω_n and the 4-vertex matrix elements Λ_ijkl at the current λ. ' +
       'The mesh and eigenfunctions are not passed to the reconstruction.';
 }
@@ -924,9 +931,10 @@ function showReconInfo(r) {
     `by the best rigid motion for comparison</div>` +
     `<div class="results">` +
     row('reconstructed λ', `<b>${fmt(r.coupling_estimate, 5)}</b>`, false, r.power === 3
-      ? 'the square root of the coupling λ² of the contracted vertex; its sign is fixed by the convention λ > 0 (φ³ data determine λ only up to sign)' : '') +
+      ? 'λ̂ = sup over the reconstructed points ξ of (4πt k_t(ξ, ξ))^½, with k_t(ξ, η) = Σ_k e^(−tω_k) ξ_k η_k; ' +
+        'its sign is fixed by the convention λ > 0 (φ³ data determine λ only up to sign)' : '') +
     row('original λ', fmt(r.coupling, 5)) +
-    row('data', r.power === 3 ? `ω_n, Λ_ijm (i, j ≤ N, m ≤ ${r.contract_m}): ${r.n_entries.toLocaleString()} numbers`
+    row('data', r.power === 3 ? `ω_n, Λ_ijk: ${r.n_entries.toLocaleString()} numbers`
       : `ω_n, Λ_ijkl: ${r.n_entries.toLocaleString()} numbers`, true) +
     row('modes', `N = ${r.n_lambda}`) +
     row('points', `${r.n_points}`) +
@@ -1080,7 +1088,7 @@ $('btnRecon').onclick = async () => {
   $('btnRecon').disabled = true;
   $('busy').classList.remove('hidden');
   $('busyText').textContent = state.power === 3
-    ? `Computing Λ_ijm for N = ${N} (m ≤ ${state.contract === 1 ? '' : state.contract}N) and reconstructing shape…`
+    ? `Computing Λ_ijk for N = ${N} modes and reconstructing shape…`
     : `Computing Λ_ijkl for N = ${N} modes and reconstructing shape…`;
   try {
     const eng = await enginePromise;
@@ -1088,7 +1096,7 @@ $('btnRecon').onclick = async () => {
     const res = await eng.reconstruct({
       solution_id: state.sol.solutionId, ...state.solveParams.req,
       target_nodes: state.solveParams.target, n_lambda: N, coupling: lambdaValue(),
-      power: state.power, contract: state.contract,
+      power: state.power,
     });
     clearFit();
     state.recon = res;
@@ -1115,6 +1123,22 @@ $('showDisks').onchange = (e) => { state.reconDisks = e.target.checked; applyRec
 $('showInset').onchange = (e) => { state.insetShow = e.target.checked; applyRecon(); };
 $('insetClose').onclick = () => { state.insetShow = false; $('showInset').checked = false; applyRecon(); };
 $('btnAlign').onclick = startAlignAnimation;
+
+// ------------------------------------------------------------------ sound
+// The drum through the speakers while the animation plays (audio.js).
+const sound = new DrumSound();
+function showPitch(p) {
+  $('soundInfo').textContent = p ? describePitch(p) : '';
+}
+if (!DrumSound.supported) {
+  $('sound').disabled = true;
+  $('soundInfo').textContent = 'this browser has no Web Audio';
+}
+$('sound').onchange = async (e) => {
+  try { await sound.setEnabled(e.target.checked); }
+  catch (err) { e.target.checked = false; app.toast(`Sound unavailable: ${err.message}`, true); }
+};
+$('volume').oninput = (e) => sound.setVolume(parseFloat(e.target.value));
 
 // ------------------------------------------------------- time and display
 // One simulated time unit per real second would make high modes a blur on
@@ -1294,6 +1318,8 @@ function frame(now) {
     updateTime();
     refreshDisplays();
   }
+  sound.update({ playing: state.playing, j: state.modeData ? state.modeData.j : null,
+                 dyn: state.phi4 ? state.dyn : null });
   if (state.reconAnim) stepAlignAnimation(now);
   // an error while drawing must not stop the loop (the page would freeze); it is logged once
   try {
@@ -1316,4 +1342,4 @@ updateTime();
 requestAnimationFrame(frame);
 
 // for debugging and automated tests
-window.kac = { app, state, plane, ffEditor, fxGraph, setMode, selectMode, setView3d, get scene3d() { return scene3d; }, get engine() { return engine; } };
+window.kac = { app, state, plane, ffEditor, fxGraph, sound, setMode, selectMode, setView3d, get scene3d() { return scene3d; }, get engine() { return engine; } };

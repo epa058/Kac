@@ -159,7 +159,8 @@
         <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
         <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li>Switch on the <b>interaction</b> to evolve φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; the bars show how energy spreads to other modes. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
-        <li><b>φ³ / φ⁴</b> also chooses the data of the reconstruction: Λ_ijkl, or the cubic vertex Λ_ijm, which is contracted over m to the 4-vertex with coupling λ² (λ > 0 by convention, since φ³ data fix λ only up to sign).</li>
+        <li><b>Sound</b> plays the drum while the animation runs. Every mode is a tone at f = K√ω, the same K for every drum, so a bigger drum sounds lower (mode 1 of the unit disk is at 150 Hz). Each tone is as loud as its mode's share of the energy, and with the interaction its pitch follows the frequency shift, so the drum warbles as energy moves between modes; the speed sets how fast. A drum whose mode 1 would be below 80 Hz, or whose mode 40 would be above 4 kHz, is shifted just enough to stay audible, and the panel says by how much.</li>
+        <li><b>φ³ / φ⁴</b> also chooses the data of the reconstruction: Λ_ijkl, or the cubic vertex Λ_ijk, i, j, k ≤ N. The φ³ data are reconstructed directly: the points are the approximate joint eigenvalues of the matrices (Λ_ijk)_ij (λ &gt; 0 by convention, since φ³ data fix λ only up to sign).</li>
         <li><b>Reconstruct drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
         <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result. For a curved drum it shows how well a polygon can mimic it.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
@@ -184,17 +185,6 @@
       </div>
       <div class="small muted fit-hint">any number from 10 to 200</div>
       <div id="nLambdaWarn" class="small warn n-warn hidden">⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.</div>
-      <div id="contractBox" class="hidden">
-        <div class="row field">
-          <label for="contract">m ≤</label>
-          <select id="contract" title="φ³: the vertex Λ_ijm is contracted over its third index m; Σ_m Λ_ijm Λ_klm tends to λ²∫u_i u_j u_k u_l as m runs further">
-            <option value="1">N</option>
-            <option value="2" selected>2N</option>
-            <option value="4">4N (at most 400)</option>
-          </select>
-        </div>
-        <div class="small muted fit-hint">the contracted index of Λ_ijm; 2N is close to φ⁴ quality</div>
-      </div>
       <button id="btnRecon" class="primary wide" title="Reconstruct the shape of the drum from (ω, Λ) alone">Reconstruct drum</button>
       <div id="reconInfo" class="small muted recon-info"></div>
       <div id="reconToggles" class="row hidden">
@@ -255,6 +245,18 @@
         <label class="check"><input type="checkbox" id="wire"> Mesh lines</label>
         <button id="btnFit" title="Reset camera">Reset view</button>
       </span>
+    </div>
+    <div class="player-row sound-row">
+      <label class="switch" title="Play the drum through the speakers while the animation runs: every mode is a tone at its own frequency, as loud as its share of the energy">
+        <input type="checkbox" id="sound" role="switch">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>Sound</span>
+        <span class="switch-state" aria-hidden="true"></span>
+      </label>
+      <label class="slider" title="Volume">Volume
+        <input id="volume" type="range" min="0" max="1" step="0.01" value="0.6">
+      </label>
+      <span id="soundInfo" class="small muted sound-info"></span>
     </div>
     <div class="player-row phi4-row">
       <label class="switch" title="Turn on to evolve with the interaction term of a φ³ or φ⁴ theory">

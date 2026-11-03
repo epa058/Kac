@@ -975,10 +975,9 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     browser, kac_core.PoolOps (a pool of Web Workers). Same result either way.
 
     power = 4 (the default): the data are omega and Lambda_ijkl. power = 3: the data are
-    omega and the cubic vertex Lambda_ijm, i, j < N, m < M = contract * N (at most 400);
-    the reconstruction contracts it over m to the quartic pair matrix with coupling
-    lambda^2 (reconstruct.contract_cubic) and returns lambda = sqrt of that (lambda > 0
-    by convention: odd-p data fix lambda only up to its sign)."""
+    omega and the cubic vertex Lambda_ijk, i, j, k < N, and the reconstruction runs the
+    procedure with q = 1 on them directly (reconstruct.reconstruct_cubic_async); nothing
+    is contracted. lambda > 0 by convention: phi^3 data fix lambda only up to its sign."""
     import reconstruct as rc
     ops = ops or rc.LocalOps()
     t0 = time.perf_counter()
@@ -991,30 +990,24 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
     power = int(payload.get("power", 4))
     if power not in (3, 4):
         raise PolygonError("the interaction must be phi^3 or phi^4")
-    contract = int(payload.get("contract", 2))
-    if power == 3 and contract not in (1, 2, 4):
-        raise PolygonError("the contracted index runs to N, 2N or 4N")
-    M = min(contract * n_lam, 400) if power == 3 else n_lam
     key = (_shape_key(spec), target)
     entry = _CACHE.get(payload.get("solution_id"))
     r = entry[1] if entry and entry[0] == key else None
-    # about 60 nodes per mode keeps ~14 nodes per wavelength at omega_N (and 30 at
-    # omega_M for the contracted index of the cubic vertex)
-    target_lam = max(target, 60 * n_lam, 30 * M if power == 3 else 0)
-    if r is None or r["modes"].shape[0] < M or target_lam > target:
-        r = dirichlet_modes(spec, n_modes=M, target_nodes=target_lam)
+    # about 60 nodes per mode keeps ~14 nodes per wavelength at omega_N
+    target_lam = max(target, 60 * n_lam)
+    if r is None or r["modes"].shape[0] < n_lam or target_lam > target:
+        r = dirichlet_modes(spec, n_modes=n_lam, target_nodes=target_lam)
         r["weights"] = nodal_weights(r["nodes"], r["triangles"])
     n_lam = min(n_lam, r["modes"].shape[0])
-    M = min(M, r["modes"].shape[0])
     omega = r["eigenvalues"][:n_lam]
     iu, ju = np.triu_indices(n_lam)
     dpos = np.flatnonzero(iu == ju)
     if power == 3:
-        L3 = cubic_vertex(r["modes"], r["weights"], coupling, n=n_lam, m=M)   # the data
+        L3 = cubic_vertex(r["modes"], r["weights"], coupling, n=n_lam, m=n_lam)   # the data
         n_entries = int(L3.size)
-        Lnn = L3[dpos, :n_lam].copy()                # Lambda_nnm, kept for the polygon fit
+        Lnn = L3[dpos, :].copy()                     # Lambda_nnm, kept for the polygon fit
         t_data = time.perf_counter() - t0
-        Lam = rc.contract_cubic(L3)                  # part of the reconstruction (data only)
+        out = await rc.reconstruct_cubic_async(omega, L3, ops=ops)              # data only
         del L3
     else:
         if hasattr(ops, "vertex_tensor"):
@@ -1024,10 +1017,8 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
         t_data = time.perf_counter() - t0
         n_entries = int(Lam.size)
         Lnn = Lam[np.ix_(dpos, dpos)].copy()         # Lambda_nnmm, kept for the polygon fit
-    out = await rc.reconstruct_async(omega, Lam, overwrite=True, ops=ops)  # data only: (omega, Lambda)
-    del Lam
-    if power == 3:                                   # the contraction carries lambda^2
-        out["coupling"] = math.sqrt(max(out["coupling"], 0.0))
+        out = await rc.reconstruct_async(omega, Lam, overwrite=True, ops=ops)  # data only: (omega, Lambda)
+        del Lam
     al = rc.align_to(r["outline"], out["boundary"], out["points"])
     diam = _diameter(r["outline"])
     Rm, c, tr = al["rotation"], al["center"], al["translation"]
@@ -1045,7 +1036,6 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
         "recon_id": rid,
         "n_lambda": n_lam,
         "power": power,
-        "contract_m": int(M) if power == 3 else None,   # phi^3: the third index runs to M
         "n_entries": n_entries,
         "omega_max": float(omega[-1]),
         "coupling": coupling,
@@ -1075,7 +1065,7 @@ async def reconstruct_payload_async(payload: dict, ops=None) -> dict:
         "compute": {                                     # what did the work (shown on hover)
             "lambda": "BLAS (cubic vertex)" if power == 3 else
                       getattr(ops, "label", "numpy") if hasattr(ops, "vertex_tensor") else "numpy (BLAS)",
-            "states": getattr(ops, "label", "numpy"),
+            "states": "numpy (BLAS)" if power == 3 else getattr(ops, "label", "numpy"),
             "embedding": "numpy (the C++ core failed)" if rc._core_failed else
                          "C++" if rc._core is not None and rc._core.available() else "numpy",
         },

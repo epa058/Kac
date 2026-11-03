@@ -129,6 +129,30 @@ truncated to the computed modes.
   time cannot be moved past it, and the panel says so.
 - p and λ also set the vertex used by the reconstruction.
 
+## Sound
+
+**Sound** (in the player, with a volume slider) plays the drum through the speakers while
+the animation runs (`js/audio.js`, Web Audio; the first click turns the audio on, as
+browsers require).
+
+- Every mode is a sine tone at f_n = K √ω_n. K is the same for every drum, as for one
+  membrane of fixed tension and density, and puts mode 1 of the unit disk at 150 Hz. So a
+  drum twice as large sounds an octave lower, and at equal area the shape sets the pitch.
+  For example, the L-shape (three unit squares) has f₁ = 194 Hz, and a 2 × 2 square 139 Hz.
+- If mode 1 would fall below 80 Hz, the whole spectrum is raised just enough to bring it
+  to 80 Hz. If mode 40 would rise above 4 kHz, it is lowered just enough to bring it to
+  4 kHz. All frequency ratios are kept, and the panel says by how much, e.g. for a 10 × 10
+  square "f₁ = 28 Hz: raised 18.4 semitones to 80 Hz". The first 40 modes span less than
+  a factor of about 6 for any drum (Weyl's law with Faber–Krahn), so one shift always
+  suffices.
+- Without the interaction only the selected mode sounds: a pure tone.
+- With φ³ or φ⁴, each tone is as loud as its mode's share of the energy, and its pitch
+  follows the frequency shift that the interaction causes. The shift is measured from the
+  phase advance of the mode against the linear one, averaged over one period. The drum
+  warbles as energy moves between modes, and the speed slider sets how fast. On the
+  L-shape at the default λ, mode 1 sounds 3.5 % sharp (φ⁴, A = 1; 54 % at A = 5) and about
+  12 % flat with φ³.
+
 ## Reconstructing the drum from (ω, Λ)
 
 **Reconstruct the drum** (bottom of the mode list) computes Λ_ijkl for i, j, k, l ≤ N and
@@ -136,30 +160,59 @@ passes only the eigenvalues ω₁ … ω_N and Λ to `reconstruct.py`, which nev
 the eigenfunctions or the polygon. Λ is stored as its distinct entries, a
 N(N+1)/2 × N(N+1)/2 "pair matrix".
 
-With **φ³** the data are instead the cubic vertex Λ_ijm = λ∫u_i u_j u_m for i, j ≤ N and
-m ≤ M, with M = N, 2N (the default) or 4N, at most 400.
+With **φ³** the data are instead the cubic vertex Λ_ijk = λ∫u_i u_j u_k for i, j, k ≤ N
+(stored as an N(N+1)/2 × N matrix), and `reconstruct.reconstruct_cubic` runs the paper's
+procedure with q = 1 on them directly. Nothing is contracted.
 
-- The reconstruction first contracts the cubic vertex over m. By Parseval,
-  Σ_m Λ_ijm Λ_klm = λ² ∫ u_i u_j u_k u_l: the quartic vertex with coupling λ² (the odd-p
-  contraction remark of the paper). Here the sum is truncated at M.
-- It then runs the steps below unchanged, and returns λ̂ = √(λ̂²). φ³ data fix λ only up to
-  its sign, so λ > 0 is the convention.
-- Test results, N = 60, λ = 2.5, on six drums (6-gon, star, kite, rectangle, disk,
-  annulus):
+1. **Points.** The vertex operators are the N × N matrices V_k = (Λ_ijk)_ij. The states
+   are the local maxima of T(v) = Λ(v, v, v) = λ∫ψ_v³ on the unit sphere, found from 3N
+   random starts by power steps v ← Λ(v, v, ·)/|Λ(v, v, ·)| and Newton steps on the
+   sphere. The point of a state is its array of expectation values
+   ξ_k = ⟨ψ|V_k|ψ⟩ = Λ(v, v, k) = λ∫ψ² u_k. At a maximum ξ = T(v)·v. Unlike the φ⁴
+   rank-one arrays, ξ keeps its scale λ|u(x)|.
+2. **Heat kernel and coupling.** k_t(ξ, η) = Σ_k e^{−tω_k} ξ_k η_k, which is λ² p_t(x, y)
+   for exact points. λ̂ is the sup over the points of (4πt k_t(ξ, ξ))^½. Each point is
+   smeared over ψ², so 1/k_t(ξ, ξ) ≈ 4π(t + τ)/λ² is fitted by a line at
+   tω_N ∈ {1.5, 2, 3}, and λ̂ is the largest λ_r. The local distances use the normalised
+   pairing (the same as for φ⁴).
+3. **Distance to the wall.** d²(s) = −s log(1 − 4πs k_t(ξ, ξ)/λ̂²) with s = t + τ, at
+   tω_N ∈ {1.5, …, 8}, extrapolated linearly in s to s = 0: the procedure's limit t → 0,
+   which removes the straight-wall assumption at leading order. Unlike φ⁴, no free
+   amplitude per point is fitted.
+4. **Embedding and boundary** as for φ⁴ (steps 4–5 below).
 
-  | | m ≤ N | m ≤ 2N |
+- φ³ data fix λ only up to its sign, so λ > 0 is the convention.
+- Test results, λ = 2.5, seed 0. λ̂ error first; then the Hausdorff distance as a fraction
+  of the diameter, with φ⁴ in brackets:
+
+  | drum | N = 60 | N = 100 |
   |---|---|---|
-  | contracted tensor, relative error | ~40 % | ~16 % |
-  | λ̂, error | 0.2–0.7 % | 0.2–0.7 % |
-  | shape (Hausdorff distance) | close to φ⁴ | within a few 10⁻³ of φ⁴ on four drums |
+  | L-shape | −0.4 %; 0.039 (0.070) | +0.1 %; 0.043 (0.049) |
+  | 6-gon | −0.2 %; 0.078 (0.101) | +0.1 %; 0.075 (0.080) |
+  | star | −0.0 %; 0.095 (0.120) | +0.2 %; 0.080 (0.093) |
+  | kite | −0.2 %; 0.115 (0.245) | +0.4 %; 0.090 (0.142) |
+  | rectangle | −0.3 %; 0.045 (0.085) | +0.1 %; 0.034 (0.048) |
+  | disk | −0.3 %; 0.025 (0.011) | +0.1 %; 0.031 (0.013) |
+  | annulus 0.45 < r < 1 | −1.3 %; 0.053 (0.055) | −0.1 %; 0.030 (0.049) |
 
-  On the L-shape: λ̂ = 2.500 and a Hausdorff distance of 0.080 of the diameter, against
-  0.081 for φ⁴.
+  Over seeds 0–2 at N = 60 the Hausdorff distances vary by up to ±0.03.
+- Wall distances in an annulus with an off-centre hole (median error, in wavelengths):
+
+  | | N = 60 | N = 100 |
+  |---|---|---|
+  | φ³, extrapolated, near the hole / outer wall | +0.15 / +0.16 | +0.15 / +0.17 |
+  | φ⁴ one-wall fit, near the hole / outer wall | +0.25 / +0.18 | +0.19 / +0.12 |
+
+  The extrapolation removes the difference between the hole and the outer wall, but not a
+  common overshoot of about 0.15 wavelengths. (The drawn boundary still omits holes; see
+  "Using it" above.)
+- Time: N = 150 on the L-shape takes 8 s natively (φ⁴: 28 s), almost all of it in the
+  search for the points.
 - The polygon fit checks a candidate against the cubic entries Λ_nnm directly, with the
   sign of each u_m matched (it is a choice of basis). On the L-shape it recovers the
-  vertices to 2·10⁻⁴ of the diameter.
+  vertices to 1·10⁻³ of the diameter.
 
-The steps follow the notes:
+For **φ⁴** the steps follow the notes:
 
 1. **Coupling**: λ = lim 4πt Σ_k e^{−tω_k} Λ_iikk, with the missing tail k > N replaced by
    its local Weyl value and the O(t^{3/2}) boundary bias extrapolated away.
@@ -360,6 +413,7 @@ serve.py                  optional local server (native Python), serves this fol
 js/main.js                UI state, mode list, animation loop
 js/engine.js              chooses the local server or the in-browser engine
 js/dynamics.js            phi^3 / phi^4 evolution in the mode basis
+js/audio.js               the sound of the drum (one tone per mode, Web Audio)
 js/pyodide-worker.js      runs solver.py under Pyodide in a Web Worker
 js/view2d.js              2D plane: grid, pan/zoom, polygon editor, level curves
 js/freeform.js            freeform drums: the curve through handles, validity, mouse editing

@@ -236,3 +236,4 @@ label.switch input:checked ~ .switch-state::after { content: 'On'; }
 @media (max-width: 720px) {
   #helpWin { left: 14px; width: calc(100vw - 28px); }
 }
+.sound-info { max-width: 420px; }
